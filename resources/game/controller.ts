@@ -27,8 +27,8 @@ import { createOriginalSandbox, GOLD_FACTIONS, startGoldGame } from './new-game'
 import type { GoldFaction, GoldGameSetup } from './new-game'
 import { prepareDemolition } from './demolition'
 import { militaryOrders } from './engine/ai'
-import { computerLevels, emptyProgress, formatNumber, installModifiers, Progression, rivalDifficulty } from './progression'
-import type { Levels, RivalDifficulty } from './progression'
+import { computerLevels, emptyProgress, formatNumber, installModifiers, Progression, rivalDifficulty, rewardFocus } from './progression'
+import type { Levels, RivalDifficulty, RewardFocus } from './progression'
 
 const rules = ROMAN_ENGINEERING
 export const PLAYER = 1
@@ -427,7 +427,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     renderer.setPlayerSlots(playerSlots)
   }
   const adopt = (next: Session): void => {
-    if (assetsReady && next.state.players.some(p => (p.civilization === 'egyptian' || p.civilization === 'asian') && !goldFactions.includes(p.civilization))) {
+    if (assetsReady && next.state.players.some(p => (p.civilization === 'egyptian' || p.civilization === 'asian' || p.civilization === 'amazon') && !goldFactions.includes(p.civilization))) {
       next.dispose()
       throw new Error('This save requires the original GOG civilization graphics. Run Setup-Mod.bat with your GOG installation before restoring it.')
     }
@@ -484,7 +484,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     for (const computer of computers) stepAI(session, computer.ai, computer.sequence, ((computer.ai.player - 1) * 17) % computer.ai.interval)
     session.advance(1)
     const result = session.state.results.find(r => r.seq === command.seq && r.player === me)
-    if (result?.ok && progress?.view.autoPlay) manualUntilTick = session.state.tick + session.rules.tickRate * 10
+    // Economy-only AI never issues these orders, so manual combat should
+    // not repeatedly interrupt the independent construction policy.
+    const militaryOnly = ['attack', 'move-soldiers', 'recruit', 'cancel-recruit', 'promote', 'cast'].includes(type) || (type === 'settings' && !!fields.settings && Object.keys(fields.settings as object).every(key => key === 'recruitAutomatic' || key === 'rank'))
+    if (result?.ok && progress?.view.autoPlay && (progress.view.autoMilitary || !militaryOnly)) manualUntilTick = session.state.tick + session.rules.tickRate * 10
     return result?.ok ? null : result?.reason ?? 'That order was refused.'
   }
   let checkpoints: Checkpoints | null = null
@@ -923,6 +926,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    setRewardFocus(value: RewardFocus) {
+      if (!ready || !progress?.view.open || progress.view.offline) return
+      progress.view.rewardFocus = rewardFocus(value); progress.save(); emit()
+    },
     setRivalDifficulty(value: RivalDifficulty) {
       if (!ready || !progress || !progress.view.open || progress.view.offline) return
       // Apply at the next game adoption, not mid-battle.

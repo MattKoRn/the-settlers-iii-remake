@@ -36,6 +36,9 @@ export const DROP_SECONDS = 600
 export const PROFILE_KEY = 'settlers-iii:permanent-upgrades:v1'
 export type Levels = Record<string, string>
 export interface OfflineReport { seconds: number, drops: Levels }
+export type RewardFocus = 'balanced' | 'economy' | 'military'
+export const rewardFocus = (value: unknown): RewardFocus => value === 'economy' || value === 'military' ? value : 'balanced'
+export const rewardWeight = (u: Upgrade, focus: RewardFocus): number => (focus === 'economy' && u.tab === 'Economy') || (focus === 'military' && u.tab === 'Military') ? 2 : 1
 export type RivalDifficulty = 'relaxed' | 'standard' | 'challenging'
 export const rivalDifficulty = (value: unknown): RivalDifficulty => value === 'relaxed' || value === 'challenging' ? value : 'standard'
 export const RIVAL_LEVEL_PERCENT = { relaxed: 70, standard: 100, challenging: 130 } as const
@@ -49,6 +52,7 @@ export interface ProgressView {
   autoMilitary: boolean
   autoClaim: boolean
   difficulty: RivalDifficulty
+  rewardFocus: RewardFocus
   totalLevels: string
   cappedWorkshops: number
   autoCamera: boolean
@@ -62,7 +66,7 @@ export interface ProgressView {
   nextOfflineSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoMilitary: true, autoClaim: false, difficulty: 'standard', totalLevels: '0', cappedWorkshops: 0, autoCamera: false, cameraTour: true, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoMilitary: true, autoClaim: false, difficulty: 'standard', rewardFocus: 'balanced', totalLevels: '0', cappedWorkshops: 0, autoCamera: false, cameraTour: true, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -110,7 +114,7 @@ function cleanLevels(raw: unknown, cap = true): Levels {
   }
   return result
 }
-interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean, autoMilitary?: boolean, autoClaim?: boolean, cameraTour?: boolean, difficulty?: RivalDifficulty }
+interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean, autoMilitary?: boolean, autoClaim?: boolean, cameraTour?: boolean, difficulty?: RivalDifficulty, rewardFocus?: RewardFocus }
 type Device = Pick<Storage, 'getItem' | 'setItem'>
 
 /** A device-local profile, independent of settlement slots and rule identities. */
@@ -134,7 +138,7 @@ export class Progression {
       this.view.levels = cleanLevels(p.levels)
       this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100).map(line => line.slice(0, 512)) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
-      this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true; this.view.cameraTour = p.cameraTour !== false; this.view.difficulty = rivalDifficulty(p.difficulty)
+      this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true; this.view.cameraTour = p.cameraTour !== false; this.view.difficulty = rivalDifficulty(p.difficulty); this.view.rewardFocus = rewardFocus(p.rewardFocus)
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
       this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, p.active) : 0
       this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isFinite(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
@@ -154,7 +158,7 @@ export class Progression {
     this.seen = Math.max(this.seen, now)
     if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
     try {
-      const { levels, offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour, difficulty } = this.view
+      const { levels, offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour, difficulty, rewardFocus } = this.view
       // Optimistic conflict detection: never overwrite a profile changed by another tab.
       // localStorage has no atomic compare-and-swap, so this is not a multi-tab lock.
       if (this.device.getItem(PROFILE_KEY) !== this.stored) {
@@ -162,7 +166,7 @@ export class Progression {
         this.view.error = 'Another game window changed the upgrade profile. This window is temporary; reload to use the saved profile.'
         return
       }
-      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour, difficulty } satisfies Stored)
+      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour, difficulty, rewardFocus } satisfies Stored)
       this.device.setItem(PROFILE_KEY, next)
       this.stored = next
       this.view.error = ''
@@ -213,7 +217,9 @@ export class Progression {
   private roll(drops: Levels, choices = this.eligible()): void {
     if (!choices.length) return
     const sample = this.rng()
-    const item = choices[Math.max(0, Math.min(choices.length - 1, Math.floor((Number.isFinite(sample) ? sample : 0) * choices.length)))]
+    const weights = choices.reduce((sum, u) => sum + rewardWeight(u, this.view.rewardFocus), 0)
+    let index = Math.max(0, Math.min(weights - 1, Math.floor((Number.isFinite(sample) ? sample : 0) * weights)))
+    const item = choices.find(u => { index -= rewardWeight(u, this.view.rewardFocus); return index < 0 })
     if (item) {
       this.award(item, 1n, drops)
       if (item.cap !== null && level(this.view.levels, item.id) >= BigInt(item.cap)) choices.splice(choices.indexOf(item), 1)
@@ -263,11 +269,11 @@ export class Progression {
     while (count > 1000) {
       const choices = this.eligible()
       if (!choices.length) break
-      const share = Math.floor(count / choices.length)
+      const share = Math.floor(count / choices.reduce((sum, u) => sum + rewardWeight(u, this.view.rewardFocus), 0))
       if (share < 1) break
       for (const u of choices) {
         const before = level(drops, u.id)
-        this.award(u, BigInt(share), drops)
+        this.award(u, BigInt(share) * BigInt(rewardWeight(u, this.view.rewardFocus)), drops)
         count -= Number(level(drops, u.id) - before)
       }
     }

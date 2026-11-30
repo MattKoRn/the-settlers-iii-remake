@@ -222,7 +222,7 @@ export function diagnose(o: Observation): Diagnosis[] {
       // A tool lying free will be fetched; otherwise only a working smith can make one. A smith that lacks
       // its own tool cannot, so with no other smith and none lying free that building can never be staffed.
       const tool = shortage.slice(5), spare = free(o, tool) > 0
-      const makers = mine.filter(m => m.phase === 'active' && m.id !== b.id && rules.get(m.type)?.workflow.kind === 'craft' && (rules.get(m.type)!.workflow as { choices: string[] }).choices.includes(tool))
+      const makers = mine.filter(m => m.phase === 'active' && !m.suspended && m.id !== b.id && rules.get(m.type)?.workflow.kind === 'craft' && (rules.get(m.type)!.workflow as { choices: string[] }).choices.includes(tool))
       // A known smith, a loose hammer, or a reusable worker is a bootstrap route; an absent smith alone is not.
       const later = capacity.forge || capacity.people.some(s => s.profession === (b.phase === 'active' ? rules.get(b.type)?.worker : b.phase === 'leveling' ? 'digger' : 'builder'))
       found.push({ kind: 'tool', building: b.id, detail: `needs ${tool}`, recovery: !spare && capacity.forge && makers.length && !urgent.has(tool) ? { type: 'urgent-tool', tool } : null, recoverable: hasPeople && (spare || makers.some(m => m.worker) || later) })
@@ -519,7 +519,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const timber: Want[] = !have('sawmill') && (have('woodcutter') > 0 || free(o, 'log') > 0) ? [{ building: 'sawmill', count: 1, near: home }] : []
       const reserve = Math.ceil(o.view.population * o.settings.carrierRatio / 100)
       const armyShort = !!options.military && have('barracks') > 0 && (o.view.professions.carrier ?? 0) < reserve + 5
-      const incoming = o.view.buildings.some(b => b.owner === o.player && !b.suspended && o.rules.buildings.some(rule => rule.id === b.type && rule.residents) && (b.phase !== 'active' || (b.residentsRemaining ?? 0) > 0))
+      const incoming = o.view.buildings.some(b => b.owner === o.player && !demolishing.has(b.id) && !b.suspended && o.rules.buildings.some(rule => rule.id === b.type && rule.residents) && (b.phase !== 'active' || (b.residentsRemaining ?? 0) > 0))
       const housing: Want[] = (shortHanded || armyShort) && !incoming ? [{ building: 'small-residence', count: Math.min(8, have('small-residence') + 1), near: holdings }] : []
       const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...housing, ...policy]
       for (const want of ordered as Want[]) {

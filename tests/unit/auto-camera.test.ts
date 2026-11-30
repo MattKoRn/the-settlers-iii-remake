@@ -53,3 +53,12 @@ test('camera easing is frame-rate independent and guards invalid deltas', () => 
   expect(cameraBlend(16, 0.1, false)).toBe(1)
   expect(cameraBlend(16, 100, true)).toBe(1)
 })
+
+
+test('manual camera can tour idle workers when no active subjects remain', () => {
+  const units = [subject(9, 'idle'), subject(2, 'idle'), subject(3, 'idle', { owner: 2 })]
+  expect(chooseCameraTarget(units, 1, null)).toBeUndefined()
+  expect(chooseCameraTarget(units, 1, null, true, true)?.id).toBe(2)
+  expect(chooseCameraTarget(units, 1, 2, true, true)?.id).toBe(9)
+  expect(chooseCameraTarget(units, 1, 9, true, true)?.id).toBe(2)
+})

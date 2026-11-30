@@ -26,12 +26,19 @@ export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, 
   // Explicit next-view can leave a solitary battle for another active unit.
   if (rotate && explicit) {
     let first: Settler | undefined, following: Settler | undefined
+    let idleFirst: Settler | undefined, idleFollowing: Settler | undefined
     for (const s of settlers) {
-      if (!rank(s, player)) continue
+      if (!rank(s, player)) {
+        if (s.owner === player && !s.inside && s.action !== 'inside' && !s.soldier?.treatment) {
+          if (!idleFirst || s.id < idleFirst.id) idleFirst = s
+          if (current !== null && s.id > current && (!idleFollowing || s.id < idleFollowing.id)) idleFollowing = s
+        }
+        continue
+      }
       if (!first || s.id < first.id) first = s
       if (current !== null && s.id > current && (!following || s.id < following.id)) following = s
     }
-    return following ?? first
+    return following ?? first ?? idleFollowing ?? idleFirst
   }
   let best = 0, first: Settler | undefined, following: Settler | undefined, previous: Settler | undefined
   for (const s of settlers) {

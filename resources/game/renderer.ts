@@ -187,17 +187,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (reveal < 1) {
       // Construction stages rise from the ground as material is built in.
       const visible = Math.max(1, Math.round(f.height * reveal))
-      const source = xbrz && z >= 1.5 ? isolatedFrame(f) : null
+      const source = xbrz && (z >= 1.5 || z < 1) ? isolatedFrame(f) : null
       const smooth = ctx!.imageSmoothingEnabled
-      if (source) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'medium' }
+      if (source) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium' }
       ctx!.drawImage(source ?? atlas.image, source ? 0 : f.x, (source ? 0 : f.y) + f.height - visible, f.width, visible, x, y + (f.height - visible) * z, f.width * z, visible * z)
       ctx!.imageSmoothingEnabled = smooth
     }
     else {
-      const source = xbrz && z >= 1.5 ? isolatedFrame(f) : null
+      const source = xbrz && (z >= 1.5 || z < 1) ? isolatedFrame(f) : null
       if (source) {
         const smooth = ctx!.imageSmoothingEnabled
-        ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'medium'
+        ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium'
         ctx!.drawImage(source, x, y, f.width * z, f.height * z)
         ctx!.imageSmoothingEnabled = smooth
       }
@@ -212,7 +212,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const source = clothing(mask, playerSlots[item.owner - 1]!)
       if (source) {
         const smooth = ctx!.imageSmoothingEnabled
-        if (xbrz && camera.zoom >= 1.5) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'medium' }
+        if (xbrz && (camera.zoom >= 1.5 || camera.zoom < 1)) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium' }
         ctx!.drawImage(source, camera.x + (item.view.x + mask.offsetX) * camera.zoom, camera.y + (item.view.y + mask.offsetY) * camera.zoom, mask.width * camera.zoom, mask.height * camera.zoom)
         ctx!.imageSmoothingEnabled = smooth
       }

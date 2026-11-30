@@ -244,3 +244,12 @@ test('original conversion exposes sorted diagnostics with consistent totals', ()
   expect(warnings).toBe(diagnostics.reduce((sum, row) => sum + row.count, 0))
   session.dispose()
 })
+
+
+test('invalid victory data can be reported in sandbox but not translated', () => {
+  const asset = { ...originalFixture(), victoryError: 'Invalid original victory records.' }
+  const { session, diagnostics } = createOriginalSandbox(asset, 2)
+  expect(diagnostics).toContainEqual({ description: 'invalid original victory records ignored in non-objective mode', count: 1 })
+  session.dispose()
+  expect(() => createOriginalSandbox(asset, 2, true)).toThrow('Invalid original victory records')
+})

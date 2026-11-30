@@ -47,7 +47,7 @@ export function readOriginalBriefing(text: unknown, tip: unknown): OriginalBrief
   const result = { text: clean(text), tip: clean(tip) }
   return result.text || result.tip ? result : undefined
 }
-export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string }, victory?: OriginalVictory, briefing?: OriginalBriefing }
+export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string }, victory?: OriginalVictory, victoryError?: string, briefing?: OriginalBriefing }
 
 /** Validate decoded victory data before translating it into engine objectives. */
 export function readOriginalVictory(value: unknown): OriginalVictory | undefined {
@@ -106,11 +106,16 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
   }
   const records = readOriginalMapRecords(raw, size)
   const layers = raw.layers ?? {}
-  const victory = readOriginalVictory(raw.originalMission?.victory)
+  // Malformed victory records must not prevent playing an otherwise valid
+  // landscape. Objective mode explicitly refuses these records below.
+  let victory: OriginalVictory | undefined, victoryError: string | undefined
+  try { victory = readOriginalVictory(raw.originalMission?.victory) }
+  catch (error) { victoryError = error instanceof Error ? error.message : 'Invalid original victory records.' }
   const briefing = readOriginalBriefing(raw.originalMission?.questText, raw.originalMission?.questTip)
   return {
     source: { path: String(raw.source.path), sha256: raw.source.sha256 },
     ...(victory ? { victory } : {}),
+    ...(victoryError ? { victoryError } : {}),
     ...(briefing ? { briefing } : {}),
     input: {
       area: { size, elevation: decode(layers.elevation), landscape: decode(layers.landscape), objects: decode(layers.objects), resourceType: decode(layers.resourceType), resourceAmount: decode(layers.resourceAmount) },

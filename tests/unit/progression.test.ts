@@ -314,3 +314,17 @@ test('active progression never rounds past safe integer range', () => {
   p.save(1000)
   expect(JSON.parse(store.getItem(PROFILE_KEY)!).active).toBe(Number.MAX_SAFE_INTEGER)
 })
+
+
+test('reward focus changes eligible weights without creating additional drops', () => {
+  const store = device(), p = new Progression(store, 1000, () => 0.5)
+  p.view.rewardFocus = 'economy'
+  p.save(1000)
+  const copy = new Progression(store, 1000, () => 0.5)
+  expect(copy.view.rewardFocus).toBe('economy')
+  expect(Object.keys(copy.offlineDrops(600))[0]?.startsWith('work:')).toBe(true)
+  const drops = copy.offlineDrops(600 * 10000)
+  expect(total(drops)).toBe(10000n)
+  for (const u of UPGRADES.filter(u => u.cap !== null)) expect(BigInt(copy.view.levels[u.id] ?? '0') <= BigInt(u.cap!)).toBe(true)
+  expect(total(copy.offlineDrops(600))).toBe(1n)
+})

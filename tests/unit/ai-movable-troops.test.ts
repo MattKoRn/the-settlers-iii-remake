@@ -141,3 +141,11 @@ test('military AI purchases the lowest available rank with observed manna', () =
   expect(s.view(1).religion?.manna).toBe(0)
   s.dispose()
 })
+
+
+test('military supply policy without army command never orders an assault', () => {
+  const { s } = frontier(2, 'building')
+  const orders = economicAI(1, { military: { ...policy, attackAt: 1 }, commandArmy: false }).decide(observe(s, 1))
+  expect(orders.some(order => ['attack', 'move-soldiers', 'promote', 'recruit'].includes(order.type))).toBe(false)
+  s.dispose()
+})

@@ -114,6 +114,7 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   let mission: MissionDefinition | undefined
   if (objectives === 'conquest' || (landscapeOnly && players.length > 1)) mission = goldElimination(players.length)
   else if (objectives === true) {
+    if (asset.victoryError) throw new Error(asset.victoryError + ' Choose sandbox mode instead.')
     if (!asset.victory) throw new Error('No decoded victory records are available for this map. Choose sandbox mode instead.')
     // Numeric IDs follow the pinned original stack enumeration.
     const goods = ['', 'plank', 'stone', 'log', 'bread', 'coal', 'goldore', 'ironore', 'fish', 'grain', 'gold', 'iron', 'shovel', 'hammer', 'axe', 'pickaxe', 'saw', 'fishingrod', 'sword', 'bow', 'spear', 'wine', 'flour', 'pig', 'meat', 'sulfur', 'water', 'rice', 'gems', 'keg', '', '', 'scythe', 'liquor', 'mead', 'honey']
@@ -136,6 +137,7 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     session.dispose()
     throw new Error('Conquest requires every player to start with a completed military building. Choose sandbox mode instead.')
   }
+  if (asset.victoryError) world.diagnostics['invalid original victory records ignored in non-objective mode'] = 1
   const diagnostics = Object.entries(world.diagnostics).map(([description, count]) => ({ description, count })).sort((a, b) => b.count - a.count || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0))
   return { session, generatedStarts, diagnostics, warnings: diagnostics.reduce((sum, row) => sum + row.count, 0) }
 }
