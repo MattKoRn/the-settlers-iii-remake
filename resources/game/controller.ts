@@ -15,6 +15,7 @@ import { loadGoldMapCatalog, loadOriginalMap, originalMapFaction } from './maps'
 import type { GoldMapEntry } from './maps'
 import { createRenderer } from './renderer'
 import { XBRZ_PREFERENCE } from './xbrz-filter'
+import { chooseCameraTarget, CAMERA_TOUR_MS } from './auto-camera'
 import { scene } from './scene'
 import type { MinimapOptions } from './minimap'
 import { alertTarget, fromMinimap, minimapPixels, minimapSize, toMinimap } from './minimap'
@@ -298,7 +299,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
   let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
-  let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0
+  let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0
   let manualUntilTick = 0
   const holdCamera = (): void => { cameraHoldUntil = performance.now() + 5000 }
   let ownAI: EconomicAI | null = null
@@ -407,14 +408,16 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
-    cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; manualUntilTick = 0
+    cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; manualUntilTick = 0
     troops = createTroops(() => session, me)
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
     computers = next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => ({ ai: economicAI(p.id, { military: RIVAL_MILITARY }), sequence: { next: nextSeq(p.id) } }))
     if (progress) {
       progress.view.battle = next.state.players.some(p => p.id !== me && p.controller === 'computer')
-      ownAI = economicAI(me, { military: RIVAL_MILITARY })
+      // Peaceful settlement automation should not divert scarce tools and
+      // building materials into an army that has no opponent.
+      ownAI = economicAI(me, progress.view.battle ? { military: RIVAL_MILITARY } : {})
       const seed = generatedSeed(next) ?? [...next.identity.content.digest].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261)
       rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id)]))
       installModifiers(next.context, {
@@ -768,11 +771,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const toggleAutoPlay = (): void => {
     if (!progress || !ready || modal()) return
     progress.view.autoPlay = !progress.view.autoPlay; manualUntilTick = 0; progress.save()
-    report(progress.view.autoPlay ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay off. You control your settlement and army.')
+    report(progress.view.autoPlay ? (progress.view.battle ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay: your peaceful economy is AI-controlled.') : 'Autoplay off. You control your settlement and army.')
   }
   const toggleAutoCamera = (): void => {
     if (!progress || !ready || modal()) return
-    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; cameraRecheck = 0; progress.save(); emit()
+    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; cameraRecheck = 0; cameraTourAt = 0; progress.save(); emit()
   }
   if (progress) {
     document.addEventListener('keydown', event => {
@@ -834,16 +837,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         let tracked = cameraFocusId === null ? undefined : session.state.settlers.get(cameraFocusId)
         if (now >= cameraRecheck || (tracked && (tracked.inside || tracked.owner !== me)) || (cameraFocusId !== null && !tracked)) {
           cameraRecheck = now + 250
-          let best = -1
-          let candidate: typeof tracked = undefined
-          for (const s of session.state.settlers.values()) {
-            if (s.owner !== me || s.inside) continue
-            const soldier = s.soldier
-            const rank = soldier?.treatment ? 0 : soldier && (soldier.attack > 0 || soldier.cooldown > 0) ? 4 : soldier && (soldier.order >= 0 || s.action === 'walking') ? 3 : s.action === 'walking' || s.action === 'working' ? 2 : soldier ? 1 : 0
-            if (rank > 0 && (rank > best || (rank === best && s.id === cameraFocusId))) { best = rank; candidate = s }
-          }
-          tracked = candidate
-          cameraFocusId = tracked?.id ?? null
+          const rotate = cameraTourAt > 0 && now >= cameraTourAt && !reduceMotion()
+          tracked = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, rotate)
+          const nextFocus = tracked?.id ?? null
+          if (nextFocus !== cameraFocusId || rotate || !cameraTourAt) cameraTourAt = now + CAMERA_TOUR_MS
+          cameraFocusId = nextFocus
         }
         const focus = tracked ?? castle()
         if (focus) {
@@ -870,6 +868,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    claimPeacefulUpgrade() {
+      if (!ready || !session || !progress?.view.open || progress.view.offline) return
+      const notice = progress.claimPeaceful()
+      if (notice) report(notice)
+    },
     toggleXbrz() {
       if (!ready || disposed) return
       const requested = !renderer.xbrzEnabled(), enabled = renderer.setXbrz(requested)
@@ -940,7 +943,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (asset.source.sha256 !== entry.sha256 || asset.source.path !== entry.path) throw new Error('Original map catalog and data do not match. Re-import the assets.')
       const seed = requestedSeed === undefined ? Number.parseInt(entry.sha256.slice(0, 8), 16) : validateMapSeed(requestedSeed)
       const faction = originalMapFaction(asset.input.players.map(player => player.civilization))
-      if (!faction) throw new Error('Mixed-civilization maps are not ready.')
+      if (!faction) throw new Error('This map needs a supported single civilization and one to twenty players.')
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives)
       adopt(result.session); setupOpen = false; speed = 1

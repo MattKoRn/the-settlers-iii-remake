@@ -203,13 +203,19 @@ export class Progression {
     this.view.chat = this.view.chat.slice(-100)
   }
   /** Each complete interval earns one banked drop, redeemed on a kill. */
-  kill(): string | null {
+  kill(): string | null { return this.redeem('kill') }
+  /** Peaceful games have no kills; claim one existing banked interval instead. */
+  claimPeaceful(): string | null {
+    if (this.view.battle || this.view.offline) return null
+    return this.redeem('settlement')
+  }
+  private redeem(source: 'kill' | 'settlement'): string | null {
     if (this.active < DROP_SECONDS) return null
     const drops: Levels = {}
     this.roll(drops)
     if (!Object.keys(drops).length) return null
     this.active -= DROP_SECONDS
-    this.announce(drops, 'kill'); this.save()
+    this.announce(drops, source); this.save()
     return Object.keys(drops).length ? this.view.chat.at(-1) ?? null : null
   }
   /** For long absences, batch awards without replaying millions of ticks. No elapsed-time cap. */

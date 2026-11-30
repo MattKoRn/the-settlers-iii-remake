@@ -79,6 +79,9 @@ function find(o: Observation, test: (t: number) => boolean, limit = 6, options: 
   if (!center) return []
   if (limit <= 0) return []
   const found: Point[] = []
+  // Resource placement sometimes requests every tree or stone. Inserting
+  // into a sorted array for those searches is quadratic on dense maps.
+  const bounded = limit <= 64
   const ownership = (p: Point): number => Number(o.view.owner[indexOf(o, p.x, p.y)] !== o.player)
   const compare = (a: Point, b: Point): number => (options.preferOwned ? ownership(a) - ownership(b) : 0) || distance(a, center) - distance(b, center) || a.y - b.y || a.x - b.x
   // The frequent single-nearest queries need no candidate array or sort.
@@ -87,6 +90,7 @@ function find(o: Observation, test: (t: number) => boolean, limit = 6, options: 
     if (!o.explored(t) || (o.view.owner[t] !== o.player && !(options.neutral && o.view.owner[t] === 0)) || !test(t)) continue
     const point = { x: t % o.width, y: Math.floor(t / o.width) }
     if (limit === 1) { if (!nearest || compare(point, nearest) < 0) nearest = point }
+    else if (!bounded) found.push(point)
     else {
       // Keep only the requested best candidates, in the same deterministic order.
       if (found.length === limit && compare(point, found[found.length - 1]!) >= 0) continue
@@ -96,7 +100,7 @@ function find(o: Observation, test: (t: number) => boolean, limit = 6, options: 
       if (found.length > limit) found.pop()
     }
   }
-  return limit === 1 ? nearest ? [nearest] : [] : found
+  return limit === 1 ? nearest ? [nearest] : [] : bounded ? found : found.sort(compare).slice(0, limit)
 }
 const signs = (o: Observation, good: string): Point[] => o.view.signs.filter(s => s.good === good && s.amount > 0 && o.view.owner[s.tile] === o.player).map(s => ({ x: s.tile % o.width, y: Math.floor(s.tile / o.width) }))
 
@@ -319,7 +323,9 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   }
   if (intruders.length) {
     const target = intruders[0]!
-    const responders = (ready.length ? ready : movable).filter(s => {
+    // A lone idle defender should not prevent reinforcements when a larger
+    // force enters our territory. Preserve existing nearby defensive orders.
+    const responders = (ready.length >= intruders.length * 2 ? ready : movable).filter(s => {
       const current = o.soldierOrders?.get(s.id)
       return !current || current.attack > 0 || current.order < 0 || distance({ x: current.order % o.width, y: Math.floor(current.order / o.width) }, target) > 2
     })
@@ -412,7 +418,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       }
       // Extraction may use a shifted working area, just as the player's
       // ordinary control allows. A legal site need not sit on the river bank.
-      for (const b of o.view.buildings.filter(b => b.owner === o.player && !b.suspended)) {
+      for (const b of o.view.buildings.filter(b => b.owner === o.player && !b.suspended && !demolishing.has(b.id))) {
         const work = o.rules.buildings.find(rule => rule.id === b.type)?.workflow, resource = NEEDS[b.type]
         if (work?.kind !== 'extract' || work.food || !resource) continue
         const matches = resource(o)

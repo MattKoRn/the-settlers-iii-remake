@@ -127,3 +127,23 @@ test('map record validation refuses malformed garrisons and out-of-range positio
   expect(() => readOriginalMapRecords({ ...input, buildings: [{ player: 2, referenceName: 'TOWER', x: 24, y: 24, soldiers: { sword1: 1000000 } }] }, 96)).toThrow('records are invalid')
   expect(() => readOriginalMapRecords({ ...input, settlers: [{ player: 2, referenceName: 'BEARER', x: 96, y: 24 }] }, 96)).toThrow('records are invalid')
 })
+
+
+test('larger homogeneous original maps retain source player slots and restore', () => {
+  const asset = originalFixture()
+  asset.input.players = [
+    { index: 2, civilization: 0, name: 'Rome', startX: 16, startY: 16 },
+    { index: 5, civilization: 255, name: 'Rival 1', startX: 48, startY: 16 },
+    { index: 8, civilization: 0, name: 'Rival 2', startX: 80, startY: 16 },
+    { index: 12, civilization: 0, name: 'Rival 3', startX: 16, startY: 72 },
+    { index: 17, civilization: 0, name: 'Rival 4', startX: 72, startY: 72 },
+  ]
+  expect(originalMapFaction(asset.input.players.map(p => p.civilization))).toBe('roman')
+  expect(originalMapFaction(Array(21).fill(0))).toBeNull()
+  const { session } = createOriginalSandbox(asset, 2)
+  expect(session.state.players).toHaveLength(5)
+  expect(session.identity.content.id).toBe('gold-map-sandbox-v1:2-5-8-12-17')
+  const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+  expect(copy.checksum()).toBe(session.checksum())
+  copy.dispose(); session.dispose()
+})

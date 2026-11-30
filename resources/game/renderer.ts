@@ -229,11 +229,15 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const z = camera.zoom
     const visible: { key: string, bounds: ReturnType<typeof chunkBounds> }[] = []
     for (let cy = 0; cy * CHUNK < map.height - 1; cy++) {
+      // The vertical conservative bound is identical for all columns.
+      const sy1 = camera.y + (Math.min(map.height - 1, cy * CHUNK + CHUNK) * 9 + 16) * z
+      const sy0 = camera.y + (cy * CHUNK * 9 - 520) * z
+      if (sy1 < 0 || sy0 > height) continue
       for (let cx = 0; cx * CHUNK < map.width - 1; cx++) {
         const left = cx * CHUNK * 16 - Math.min(map.height - 1, cy * CHUNK + CHUNK) * 8 - 16
         const right = Math.min(map.width - 1, cx * CHUNK + CHUNK) * 16 - cy * CHUNK * 8 + 16
-        const sx0 = camera.x + left * z, sx1 = camera.x + right * z, sy1 = camera.y + (Math.min(map.height - 1, cy * CHUNK + CHUNK) * 9 + 16) * z, sy0 = camera.y + (cy * CHUNK * 9 - 520) * z
-        if (sx1 < 0 || sx0 > width || sy1 < 0 || sy0 > height) continue
+        const sx0 = camera.x + left * z, sx1 = camera.x + right * z
+        if (sx1 < 0 || sx0 > width) continue
         const key = `${cx}:${cy}`
         let bounds = boundsCache.get(key)
         if (!bounds) { bounds = chunkBounds(session, options.player, cx, cy); boundsCache.set(key, bounds); boundsBuilds++ }
@@ -276,8 +280,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx!.save(); ctx!.setTransform(1, 0, 0, 1, 0, 0)
       ctx!.beginPath(); ctx!.rect(px, py, pw, ph); ctx!.clip()
       ctx!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
-      // The reference background texture retains its default nearest filter.
-      ctx!.imageSmoothingEnabled = false
+      // Preserve reference pixels in original mode. In enhanced mode,
+      // smooth terrain minification to reduce shimmering while zoomed out.
+      ctx!.imageSmoothingEnabled = !!xbrz && z < 1
+      if (ctx!.imageSmoothingEnabled) ctx!.imageSmoothingQuality = 'high'
       ctx!.drawImage(terrainFrame, 0, 0, right - left, bottom - top, camera.x + left / chunkScale * z, camera.y + top / chunkScale * z, (right - left) / chunkScale * z, (bottom - top) / chunkScale * z)
       ctx!.restore()
     }

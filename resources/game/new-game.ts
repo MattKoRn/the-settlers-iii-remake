@@ -81,7 +81,7 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   validateMapSeed(seed)
   const input = asset.input
   const faction = originalMapFaction(input.players.map(player => player.civilization))
-  if (!faction) throw new Error('This sandbox supports one to four players of a single civilization or free choice. Mixed-civilization maps are not ready.')
+  if (!faction) throw new Error('This sandbox supports one to twenty players of a single civilization or free choice. Mixed-civilization maps are not ready.')
   const fixed = ['roman', 'egyptian', 'asian', 'amazon'].indexOf(faction)
   const profile = GOLD_FACTIONS[faction].profile
   const slots = originalPlayerSlots(input.players, fixed)

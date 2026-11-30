@@ -191,3 +191,19 @@ test('invalid random samples cannot create a fractional offline reward', () => {
   expect(total(p.offlineDrops(599))).toBe(0n)
   expect(total(p.offlineDrops(600))).toBe(1n)
 })
+
+
+test('peaceful settlements redeem banked intervals without granting extra drops', () => {
+  const p = new Progression(device(), 1000, () => 0)
+  expect(p.claimPeaceful()).toBeNull()
+  p.activeTime(1200)
+  p.view.battle = true
+  expect(p.claimPeaceful()).toBeNull()
+  expect(p.snapshot().banked).toBe(2)
+  p.view.battle = false
+  expect(p.claimPeaceful()).toContain('settlement')
+  expect(p.snapshot().banked).toBe(1)
+  expect(p.claimPeaceful()).not.toBeNull()
+  expect(p.claimPeaceful()).toBeNull()
+  expect(total(p.view.levels)).toBe(2n)
+})

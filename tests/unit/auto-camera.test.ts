@@ -1,0 +1,21 @@
+import { expect, test } from 'bun:test'
+import { chooseCameraTarget } from '../../resources/game/auto-camera'
+import type { Settler } from '../../resources/game/engine/state'
+
+const subject = (id: number, action: Settler['action'], extra: Partial<Settler> = {}): Settler => ({ id, owner: 1, inside: 0, action, ...extra } as Settler)
+const soldier = { rank: 1, health: 10, cooldown: 0, order: -1, attack: 0, garrison: 0 }
+
+test('camera tours active workers in stable ID order, ignoring foreign and hidden units', () => {
+  const workers = [subject(9, 'walking'), subject(2, 'working'), subject(4, 'walking'), subject(1, 'walking', { owner: 2 }), subject(3, 'inside', { inside: 1 })]
+  expect(chooseCameraTarget(workers, 1, null)?.id).toBe(2)
+  expect(chooseCameraTarget(workers, 1, 4)?.id).toBe(4)
+  expect(chooseCameraTarget(workers, 1, 4, true)?.id).toBe(9)
+  expect(chooseCameraTarget(workers, 1, 9, true)?.id).toBe(2)
+})
+
+test('camera cuts to combat but holds the same battle subject and ignores patients', () => {
+  const subjects = [subject(1, 'working'), subject(5, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(6, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(2, 'walking', { soldier: { ...soldier, attack: 3, treatment: 1 } })]
+  expect(chooseCameraTarget(subjects, 1, 1)?.id).toBe(5)
+  expect(chooseCameraTarget(subjects, 1, 6, true)?.id).toBe(6)
+  expect(chooseCameraTarget([subjects[0]!, subjects[3]!], 1, 6)?.id).toBe(1)
+})

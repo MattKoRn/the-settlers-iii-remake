@@ -1,0 +1,28 @@
+import type { Settler } from './engine/state'
+
+export const CAMERA_TOUR_MS = 12000
+
+function rank(s: Settler, player: number): number {
+  if (s.owner !== player || s.inside || s.soldier?.treatment) return 0
+  const soldier = s.soldier
+  if (soldier && (soldier.attack > 0 || soldier.cooldown > 0)) return 4
+  if (soldier && (soldier.order >= 0 || s.action === 'walking')) return 3
+  if (s.action === 'walking' || s.action === 'working') return 2
+  return soldier ? 1 : 0
+}
+
+/** Pure presentation policy: stay with the current subject unless a higher
+ * priority appears; tour equally active civilians periodically, never cut
+ * away from a battle just because the tour timer expired. */
+export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, current: number | null, rotate = false): Settler | undefined {
+  let best = 0, first: Settler | undefined, following: Settler | undefined, previous: Settler | undefined
+  for (const s of settlers) {
+    const priority = rank(s, player)
+    if (!priority || priority < best) continue
+    if (priority > best) { best = priority; first = following = previous = undefined }
+    if (!first || s.id < first.id) first = s
+    if (s.id === current) previous = s
+    if (current !== null && s.id > current && (!following || s.id < following.id)) following = s
+  }
+  return previous && (!rotate || best !== 2) ? previous : previous ? following ?? first : first
+}
