@@ -38,6 +38,17 @@ export interface MapPlayer { index: number, civilization: number, civilizationRe
 export interface MapTeamSet { sub: number, name: string, tail: number[] }
 export interface MapArea { size: number, elevation: Uint8Array, landscape: Uint8Array, objects: Uint8Array, owner: Uint8Array, accessibility: Uint8Array, resourceType: Uint8Array, resourceAmount: Uint8Array }
 export interface MapPreview { size: number, unknown: number, pixels565: Uint16Array }
+/** Original preview pixels in decoded row order, with full RGB565 range. */
+export function mapPreviewRgba(preview: MapPreview): Uint8Array {
+  const { size, pixels565 } = preview
+  if (!Number.isInteger(size) || size < 1 || size > MAP_LIMITS.maxDimension || pixels565.length !== size * size) throw new RangeError('Invalid original preview dimensions')
+  const rgba = new Uint8Array(pixels565.length * 4)
+  for (let i = 0; i < pixels565.length; i++) {
+    const pixel = pixels565[i]!, r = (pixel >>> 11) & 31, g = (pixel >>> 5) & 63, b = pixel & 31
+    rgba[i * 4] = (r << 3) | (r >>> 2); rgba[i * 4 + 1] = (g << 2) | (g >>> 4); rgba[i * 4 + 2] = (b << 3) | (b >>> 2); rgba[i * 4 + 3] = 255
+  }
+  return rgba
+}
 export interface MapSettler { player: number, type: number, referenceName: string | null, x: number, y: number }
 export interface MapSoldiers { sword1: number, sword2: number, sword3: number, archer1: number, archer2: number, archer3: number, spear1: number, spear2: number, spear3: number }
 export interface MapBuilding { player: number, type: number, referenceName: string | null, x: number, y: number, flags: number, soldierNibbles: number[], soldiers: MapSoldiers }

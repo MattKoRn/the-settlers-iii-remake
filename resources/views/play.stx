@@ -9,7 +9,7 @@ import { chooseMenu, initialMenu, LABELS, menuImage, MENUS, openMenu } from '../
 import type { Game, MountOptions } from '../game/controller'
 import { parseMapSeed } from '../game/setup'
 import { GOLD_FACTIONS, GOLD_SIZES } from '../game/new-game'
-import { originalMapFaction, sandboxCandidate, landscapeCandidate } from '../game/maps'
+import { originalMapFaction, sandboxCandidate, landscapeCandidate, originalPreviewUrl } from '../game/maps'
 import type { GoldFaction, GoldSize } from '../game/new-game'
 import { goodIcon, goodName } from '../game/good-icons'
 import { matchLink, showMatch } from '../game/multiplayer'
@@ -72,6 +72,7 @@ const goldMapChoices = derived(() => view().goldMaps.filter(entry => sandboxCand
 const availableOriginalMaps = derived(() => { const playable = new Set(goldMapChoices()); return view().goldMaps.filter(entry => playable.has(entry) || landscapeCandidate(entry)) })
 const filteredGoldMaps = derived(() => availableOriginalMaps().filter(entry => entry.asset === goldMap() || entry.path.toLowerCase().includes(goldSearch().trim().toLowerCase())))
 const chosenGoldMap = derived(() => view().goldMaps.find(entry => entry.asset === goldMap()))
+const chosenGoldPreview = derived(() => originalPreviewUrl(chosenGoldMap()))
 const landscapeRequired = derived(() => !!chosenGoldMap() && !goldMapChoices().includes(chosenGoldMap()!))
 const goldMapFreeChoice = derived(() => !!goldMap() && !!view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.every(civ => civ === 255))
 const goldSeatOptions = derived(() => Array.from({ length: view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.length ?? 1 }, (_, i) => i))
@@ -268,6 +269,7 @@ onDestroy(() => game?.dispose())
             </fieldset>
             <p :if="chosenGoldMap()" class="guide-note">Source: {{ chosenGoldMap()?.singlePlayer ? 'Single-player' : 'Multiplayer' }} · {{ chosenGoldMap()?.civilizations?.length ?? 'Unknown' }} seats · {{ chosenGoldMap()?.diagnostics ?? 0 }} conversion diagnostics · {{ chosenGoldMap()?.unsupportedParts ?? 0 }} unsupported map parts.</p>
             <details :if="chosenGoldMap()?.briefing"><summary>Original mission briefing</summary><p class="guide-note">{{ chosenGoldMap()?.briefing?.text }}</p><p :if="chosenGoldMap()?.briefing?.tip" class="guide-note">Tip: {{ chosenGoldMap()?.briefing?.tip }}</p></details>
+            <div :if="chosenGoldPreview()" class="flex items-center gap-3"><img :src="chosenGoldPreview()" alt="Original map preview" class="w-32 h-32 object-contain rounded" /><p class="guide-note">Original map preview from your Gold Edition installation.</p></div>
             <fieldset :if="goldMap() && !landscapeRequired()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === true" @click="goldObjectives.set(true)">Translated objectives (experimental)</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === 'conquest'" @click="goldObjectives.set('conquest')">Conquest</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === 'landscape'" @click="goldObjectives.set('landscape')">Landscape rematch</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. Conquest uses remake rules: capture every rival's last military building. If refused, try free sandbox.</p></fieldset>
             <p :if="landscapeRequired() || goldObjectives() === 'landscape'" class="guide-note" role="status">Landscape rematch uses original terrain and starting seats, but replaces scenario entities, stocks and civilization choices with a same-civilization remake match. No original mission scripts or teams run.</p>
             <fieldset :if="goldMap() && (landscapeRequired() || goldObjectives() !== true) && goldSeatOptions().length > 1"><legend>Your original starting seat</legend><div class="flex flex-wrap gap-2"><button :for="seat in goldSeatOptions()" type="button" class="quiet-button" :aria-pressed="goldSeat() === seat" @click="goldSeat.set(seat)">Player {{ seat + 1 }}</button></div><p class="guide-note">Choose a different starting settlement. Translated objectives use the original first seat.</p></fieldset>

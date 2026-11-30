@@ -164,3 +164,9 @@ test.skipIf(!existsSync(DEMO_ARCHIVE))(`original demo maps decode to recorded fa
   const receipt = resolve(import.meta.dir, '../../docs/content/map-decode-receipt.json')
   if (existsSync(receipt)) expect(await Bun.file(receipt).json()).toEqual(JSON.parse(JSON.stringify(mapReceipt(archive, maps))))
 }, 60_000)
+
+test('RGB565 original map preview conversion expands channels without reordering pixels', async () => {
+  const { mapPreviewRgba } = await import('../../scripts/lib/s3-map')
+  expect([...mapPreviewRgba({ size: 2, unknown: 0, pixels565: Uint16Array.from([0xf800, 0x07e0, 0x001f, 0xffff]) })]).toEqual([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255])
+  expect(() => mapPreviewRgba({ size: 2, unknown: 0, pixels565: new Uint16Array(3) })).toThrow()
+})

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { availableGoldFactions, createGoldGame, createOriginalSandbox, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
-import { originalMapFaction, readOriginalBriefing, readOriginalMapRecords, readOriginalVictory } from '../../resources/game/maps'
+import { originalMapFaction, originalPreviewUrl, readOriginalBriefing, readOriginalMapRecords, readOriginalVictory } from '../../resources/game/maps'
 import { PUBLISHED_RULES, restore, save } from '../../resources/game/engine'
 
 test('GOG civilization options require original art and the edition marker', () => {
@@ -252,4 +252,12 @@ test('invalid victory data can be reported in sandbox but not translated', () =>
   expect(diagnostics).toContainEqual({ description: 'invalid original victory records ignored in non-objective mode', count: 1 })
   session.dispose()
   expect(() => createOriginalSandbox(asset, 2, true)).toThrow('Invalid original victory records')
+})
+
+test('original map preview URLs are local, optional and validated', () => {
+  const entry = { path: 'Map/TUTORIAL/T1.MAP', sha256: 'a'.repeat(64), asset: 't1', preview: true }
+  expect(originalPreviewUrl(entry)).toBe('/assets/settlers-original/maps/t1-preview.png')
+  expect(originalPreviewUrl({ ...entry, preview: false })).toBeNull()
+  expect(originalPreviewUrl({ ...entry, asset: '../outside' })).toBeNull()
+  expect(originalPreviewUrl(undefined)).toBeNull()
 })

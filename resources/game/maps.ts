@@ -2,7 +2,7 @@ import type { OriginalMapInput } from './engine'
 import type { OriginalVictory } from './engine/mission'
 import type { GoldFaction } from './new-game'
 
-export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string, briefing?: OriginalBriefing }
+export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string, preview?: boolean, briefing?: OriginalBriefing }
 
 /** A single session still has a single rules profile. All fixed civilization
  * slots must agree; free-choice slots adopt that faction (all-free uses the selected faction, default Roman).
@@ -26,6 +26,11 @@ export function sandboxCandidate(entry: GoldMapEntry): boolean {
 }
 
 const validMapAsset = (name: string): boolean => name === 't1' || /^gold-[1-9]\d*-[a-f0-9]{16}$/.test(name)
+
+/** Only catalogued original previews may be loaded from the local asset tree. */
+export function originalPreviewUrl(entry: GoldMapEntry | undefined): string | null {
+  return entry?.preview === true && entry.asset && validMapAsset(entry.asset) ? `/assets/settlers-original/maps/${entry.asset}-preview.png` : null
+}
 
 /** Local conversion catalog; a decoded map is not necessarily a playable mission. */
 export async function loadGoldMapCatalog(): Promise<GoldMapEntry[]> {
