@@ -214,7 +214,7 @@ export type Snapshot = ReturnType<typeof snapshot>
 export type Game = ReturnType<typeof mountGame>
 
 export type Landscape = 'generated' | 'tutorial' | 'rival' | 'amazons'
-export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-sandbox-v1:') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
+export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-objectives-v1:') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-v1:') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
 
 function generatedSeed(session: Session): number | null {
   const { id, digest } = session.identity.content
@@ -908,7 +908,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       setupOpen = open || !session
       emit()
     },
-    async restartGoldMap(assetId: string, requestedSeed?: number) {
+    async restartGoldMap(assetId: string, requestedSeed?: number, objectives = false) {
       if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.includes('roman')) throw new Error('Original map sandbox is not ready.')
       const entry = goldMaps.find(map => map.asset === assetId)
       if (!entry) throw new Error('Choose a converted original map.')
@@ -916,9 +916,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (disposed) return
       if (asset.source.sha256 !== entry.sha256 || asset.source.path !== entry.path) throw new Error('Original map catalog and data do not match. Re-import the assets.')
       const seed = requestedSeed === undefined ? Number.parseInt(entry.sha256.slice(0, 8), 16) : validateMapSeed(requestedSeed)
-      const result = createOriginalSandbox(asset, seed)
+      const result = createOriginalSandbox(asset, seed, objectives)
       adopt(result.session); setupOpen = false; speed = 1
-      report(`Original map sandbox: ${entry.path}. ${result.warnings} conversion diagnostics; original mission scripts and victory conditions are not active.`)
+      report(`${objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()
     },
     async restartGold(setup: GoldGameSetup) {

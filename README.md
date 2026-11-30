@@ -53,7 +53,9 @@ installed MAP files are converted when the decoder supports them, and a local
 `maps/gold-catalog.json` records source hashes, failures and diagnostic counts.
 The new-game menu includes an experimental original-map sandbox for Roman or
 free-choice maps with one to four players. Unsupported starts are refused;
-original scripts, teams and objectives are not executed. The local Gold map
+original scripts and teams are not executed. An opt-in experimental objective
+mode translates compatible decoded victory goals and rejects unsupported
+or empty goal sets rather than awarding partial campaign victory. The local Gold map
 JSON also retains decoded victory records, quest text, team metadata and
 original owner/accessibility layers for later mission implementation. A map conversion is
 not a complete mission or campaign.

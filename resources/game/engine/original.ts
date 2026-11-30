@@ -53,6 +53,8 @@ const SOLDIERS: Record<string, [string, number]> = {
   SWORDSMAN_L1: ['swordsman', 1], SWORDSMAN_L2: ['swordsman', 2], SWORDSMAN_L3: ['swordsman', 3], PIKEMAN_L1: ['pikeman', 1], PIKEMAN_L2: ['pikeman', 2], PIKEMAN_L3: ['pikeman', 3],
   BOWMAN_L1: ['bowman', 1], BOWMAN_L2: ['bowman', 2], BOWMAN_L3: ['bowman', 3],
 }
+const GOLD_BUILDINGS: Record<string, string> = { TOWER_BIG: 'large-tower', LOOKOUT_TOWER: 'lookout-tower', BARRACK: 'barracks', LIVINGHOUSE_BIG: 'large-residence', HOSPITAL: 'healers-hut', WINEGROWER: 'winery', CHARCOAL_BURNER: 'charcoal-maker', TEMPLE: 'small-temple', BIG_TEMPLE: 'large-temple' }
+const GOLD_PROFESSIONS: Record<string, string> = { HEALER: 'healer', THIEF: 'thief', MAGE: 'priest', WINEGROWER: 'winegrower', CHARCOAL_BURNER: 'charcoal-burner' }
 const GARRISON: Record<string, string> = { sword: 'swordsman', archer: 'bowman', spear: 'pikeman' }
 const GOODS: Record<string, string> = {
   PLANK: 'plank', STONE: 'stone', TRUNK: 'log', BREAD: 'bread', COAL: 'coal', GOLDORE: 'goldore', IRONORE: 'ironore', FISH: 'fish', CROP: 'grain', GOLD: 'gold', IRON: 'iron',
@@ -66,7 +68,7 @@ export class OriginalLandscapeError extends Error {
 
 export interface OriginalWorld { map: MapState, players: PlayerSetup[], piles: ScenarioPile[], diagnostics: Record<string, number> }
 
-export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput): OriginalWorld {
+export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, extendedRoman = false): OriginalWorld {
   const size = input.area.size, map = emptyMap(size, size), diagnostics: Record<string, number> = {}
   const note = (key: string, n = 1): void => { diagnostics[key] = (diagnostics[key] ?? 0) + n }
   const terrain = new Map<number, number>()
@@ -109,7 +111,7 @@ export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput):
   }
   const scenarioOf = (player: number): PlayerScenario | null => { const n = numbering.get(player); return n ? players[n - 1]!.scenario! : null }
   for (const b of input.buildings) {
-    const s = scenarioOf(b.player), type = BUILDINGS[b.referenceName ?? '']
+    const s = scenarioOf(b.player), type = BUILDINGS[b.referenceName ?? ''] ?? (extendedRoman ? GOLD_BUILDINGS[b.referenceName ?? ''] : undefined)
     if (!s) { note('buildings of unsupported players'); continue }
     if (!type || !rules.buildings.some(r => r.id === type)) { note(`building ${b.referenceName} not in the ${rules.id} profile`); continue }
     s.buildings.push({ type, x: b.x, y: b.y })
@@ -123,15 +125,15 @@ export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput):
   }
   for (const settler of input.settlers) {
     const s = scenarioOf(settler.player), soldier = SOLDIERS[settler.referenceName ?? '']
-    const profession = soldier && rules.military && rules.professions.some(p => p.id === soldier[0] && p.soldier) ? soldier[0] : PROFESSIONS[settler.referenceName ?? '']
+    const profession = soldier && rules.military && rules.professions.some(p => p.id === soldier[0] && p.soldier) ? soldier[0] : PROFESSIONS[settler.referenceName ?? ''] ?? (extendedRoman ? GOLD_PROFESSIONS[settler.referenceName ?? ''] : undefined)
     if (!s) { note('settlers of unsupported players'); continue }
-    if (!profession) { note(`settler ${settler.referenceName} not represented`); continue }
+    if (!profession || (extendedRoman && !rules.professions.some(p => p.id === profession))) { note(`settler ${settler.referenceName} not represented`); continue }
     s.settlers.push({ profession, x: settler.x, y: settler.y, ...(soldier && profession === soldier[0] ? { rank: soldier[1] } : {}) })
   }
   // Map piles belong to whoever owns their tile once the scenario's buildings stand.
   const piles: ScenarioPile[] = []
   for (const stack of input.stacks) {
-    const good = GOODS[stack.referenceName ?? '']
+    const good = GOODS[stack.referenceName ?? ''] ?? (extendedRoman && stack.referenceName === 'WINE' ? 'wine' : undefined)
     if (!good || !rules.goods.includes(good)) { note(`pile ${stack.referenceName} not in the ${rules.id} profile`); continue }
     piles.push({ good, x: stack.x, y: stack.y, amount: stack.amount })
   }

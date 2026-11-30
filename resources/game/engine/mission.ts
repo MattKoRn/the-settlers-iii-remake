@@ -198,6 +198,7 @@ export function missionFromVictory(victory: OriginalVictory, player: number, num
       if (!target) return
       const n = numbering.get(original)
       if (!n) { unsupported.push(`defeat original player ${original}, who is not in this session`); return }
+      if (n === player) { unsupported.push('victory record targets the human player'); return }
       objectives.push({ id: `defeat-${n}`, player, text: `Defeat player ${n}` })
       triggers.push({ id: `defeat-${n}`, when: { kind: 'player-defeated', player: n }, then: [{ kind: 'complete-objective', objective: `defeat-${n}` }] })
     })
@@ -211,6 +212,7 @@ export function missionFromVictory(victory: OriginalVictory, player: number, num
   }
   if (victory.produceGoods.enabled) {
     victory.produceGoods.goals.forEach((g, i) => {
+      if (g.amount === 0 && g.good === 0) return // unused padded slot
       const good = goodNames(g.good)
       if (!good || g.amount < 1) { unsupported.push(`produce goods goal ${i} uses good ${g.good}`); return }
       objectives.push({ id: `produce-${i}`, player, text: `Stock ${g.amount} ${good}` })

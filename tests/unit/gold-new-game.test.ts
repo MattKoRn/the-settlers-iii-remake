@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { availableGoldFactions, createGoldGame, createOriginalSandbox, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
+import { readOriginalVictory } from '../../resources/game/maps'
 import { PUBLISHED_RULES, restore, save } from '../../resources/game/engine'
 
 test('GOG civilization options require original art and the edition marker', () => {
@@ -75,4 +76,30 @@ test('original sandbox refuses unsupported civilizations and invalid starts', ()
   asset.input.players[1]!.civilization = 0
   asset.input.players[1]!.startX = 0
   expect(() => createOriginalSandbox(asset, 2)).toThrow('start does not fit')
+})
+
+const victoryFixture = () => ({
+  killPlayers: { enabled: false, players: [] },
+  destroyBuildings: { enabled: false, targets: [] },
+  conquerPositions: { enabled: true, positions: [{ enabled: true, x: 24, y: 24 }] },
+  survive: { enabled: false, durations: [] },
+  produceGoods: { enabled: false, goals: [] },
+})
+
+test('translated objectives are explicit and survive a save', () => {
+  const asset = { ...originalFixture(), victory: readOriginalVictory(victoryFixture()) }
+  const { session } = createOriginalSandbox(asset, 2, true)
+  expect(session.identity.content.id).toBe('gold-map-objectives-v1:2-5')
+  expect(session.view(1).mission?.objectives[0]?.id).toBe('conquer-0')
+  const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+  expect(copy.checksum()).toBe(session.checksum())
+  session.dispose(); copy.dispose()
+})
+
+test('objective mode refuses malformed or partly unsupported goals', () => {
+  expect(() => readOriginalVictory({ killPlayers: {} })).toThrow('Invalid original victory')
+  const victory = victoryFixture()
+  victory.survive.enabled = true
+  expect(() => createOriginalSandbox({ ...originalFixture(), victory }, 2, true)).toThrow('not fully translatable')
+  expect(() => createOriginalSandbox(originalFixture(), 2, true)).toThrow('No decoded victory')
 })

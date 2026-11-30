@@ -1,4 +1,5 @@
 import type { OriginalMapInput } from './engine'
+import type { OriginalVictory } from './engine/mission'
 
 export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string }
 
@@ -20,7 +21,25 @@ export async function loadGoldMapCatalog(): Promise<GoldMapEntry[]> {
   return raw.maps
 }
 
-export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string } }
+export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string }, victory?: OriginalVictory }
+
+/** Validate decoded victory data before translating it into engine objectives. */
+export function readOriginalVictory(value: unknown): OriginalVictory | undefined {
+  if (value == null) return undefined
+  const bad = (): never => { throw new Error('Invalid original victory records. Re-import your Gold Edition maps.') }
+  const object = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : bad()
+  const bool = (v: unknown): boolean => typeof v === 'boolean' ? v : bad()
+  const uint = (v: unknown): number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff ? v : bad()
+  const list = <T>(v: unknown, read: (v: unknown) => T): T[] => Array.isArray(v) && v.length <= 64 ? v.map(read) : bad()
+  const root = object(value), kill = object(root.killPlayers), destroy = object(root.destroyBuildings), conquer = object(root.conquerPositions), survive = object(root.survive), produce = object(root.produceGoods)
+  return {
+    killPlayers: { enabled: bool(kill.enabled), players: list(kill.players, bool) },
+    destroyBuildings: { enabled: bool(destroy.enabled), targets: list(destroy.targets, v => { const t = object(v); return { player: uint(t.player), building: uint(t.building) } }) },
+    conquerPositions: { enabled: bool(conquer.enabled), positions: list(conquer.positions, v => { const t = object(v); return { enabled: bool(t.enabled), x: uint(t.x), y: uint(t.y) } }) },
+    survive: { enabled: bool(survive.enabled), durations: list(survive.durations, uint) },
+    produceGoods: { enabled: bool(produce.enabled), goals: list(produce.goals, v => { const t = object(v); return { amount: uint(t.amount), good: uint(t.good) } }) },
+  }
+}
 
 /** Loads a converted original map. The file is local converted media, still validated before use. */
 export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
@@ -39,8 +58,10 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
   }
   const list = <T>(value: unknown): T[] => { if (!Array.isArray(value) || value.length > 100_000) throw new Error('The original map file is invalid.'); return value as T[] }
   const layers = raw.layers ?? {}
+  const victory = readOriginalVictory(raw.originalMission?.victory)
   return {
     source: { path: String(raw.source.path), sha256: raw.source.sha256 },
+    ...(victory ? { victory } : {}),
     input: {
       area: { size, elevation: decode(layers.elevation), landscape: decode(layers.landscape), objects: decode(layers.objects), resourceType: decode(layers.resourceType), resourceAmount: decode(layers.resourceAmount) },
       players: list(raw.players), settlers: list(raw.settlers), buildings: list(raw.buildings), stacks: list(raw.stacks),

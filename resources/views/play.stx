@@ -65,12 +65,13 @@ const goldSize = state<GoldSize>(128)
 const goldOpponents = state(1)
 const goldBusy = state(false)
 const goldMap = state('')
+const goldObjectives = state(false)
 const goldMapChoices = derived(() => view().goldMaps.filter(sandboxCandidate))
 const goldChoices = derived(() => view().goldFactions)
 function openRestart(): void {
   if (confirmRestart()) { closeRestart(); return }
   if (goldChoices().length) {
-    seedDraft.set(''); seedError.set(''); goldMap.set('')
+    seedDraft.set(''); seedError.set(''); goldMap.set(''); goldObjectives.set(false)
     const current = view().civilization as GoldFaction
     goldFaction.set(goldChoices().includes(current) ? current : goldChoices()[0]!)
     game?.setNewGameSetup(true)
@@ -87,7 +88,7 @@ async function startGold(): Promise<void> {
   try {
     const seed = parseMapSeed(seedDraft())
     seedError.set('')
-    if (goldMap()) await game.restartGoldMap(goldMap(), seed)
+    if (goldMap()) await game.restartGoldMap(goldMap(), seed, goldObjectives())
     else {
       const faction = goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0]
       if (!faction) throw new Error('No complete GOG civilization graphics were imported.')
@@ -246,8 +247,9 @@ onDestroy(() => game?.dispose())
                 <option value="">Generated map</option>
                 <option :for="entry in goldMapChoices()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
               </select>
-              <p class="guide-note">Experimental: only Roman/free-choice maps with up to four players can start. Original scripts, objectives and teams are not executed. Unsupported starts are refused.</p>
+              <p class="guide-note">Experimental: only Roman/free-choice maps with up to four players can start. Original scripts and teams are not executed. Unsupported starts are refused.</p>
             </fieldset>
+            <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives()" @click="goldObjectives.set(true)">Translated objectives (experimental)</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. If refused, try free sandbox.</p></fieldset>
             <p :if="view().goldMaps.length" class="guide-note">{{ goldMapChoices().length }} sandbox candidates out of {{ view().goldMaps.length }} installed maps. Other maps require more engine support.</p>
             <p :if="view().goldMapError" class="guide-note">{{ view().goldMapError }}</p>
             <fieldset :if="!goldMap()"><legend>Your civilization</legend><div class="flex flex-wrap gap-2">
