@@ -15,9 +15,17 @@ function Run-Step([string]$stage, [string]$command, [string[]]$arguments) {
   # Windows PowerShell 5.1 can turn redirected native stderr into error records.
   # Allow warnings through the pipeline; the actual native exit code decides success.
   $ErrorActionPreference = 'Continue'
-  & $exe @arguments 2>&1 | ForEach-Object { Write-SetupLog ([string]$_) }
+  $lines = 0
+  & $exe @arguments 2>&1 | ForEach-Object {
+    $lines++
+    Write-SetupLog ([string]$_)
+  }
   $code = $LASTEXITCODE
-  if ($code -ne 0) { throw "$stage failed (exit code $code). See $log for the original error." }
+  if ($code -ne 0) {
+    if ($lines -eq 0) { Write-SetupLog 'The process exited without emitting stdout or stderr.' }
+    Write-SetupLog "Working directory: $((Get-Location).Path)"
+    throw "$stage failed (exit code $code). See $log for captured diagnostics."
+  }
 }
 
 try {
@@ -36,12 +44,14 @@ try {
   }
   if (-not (Test-Path -LiteralPath '.env')) { Copy-Item -LiteralPath '.env.example' -Destination '.env' }
   Run-Step 'Installing locked dependencies' $bun @('install', '--frozen-lockfile')
-  $buddy = Get-ModBuddyEntry
   Run-Step 'Preparing the local, account-free game page' $bun @('scripts/prepare-local-game.ts')
   # Invoke Bun directly. Git Bash and the POSIX buddy wrapper are unnecessary
   # on Windows and can fail on CRLF checkouts or argument/path conversion.
   Run-Step 'Importing original assets' $bun @('scripts/import-assets.ts')
-  Run-Step 'Compiling views' $bun @($buddy, 'build', 'views')
+  # Buddy delegates the default views build to this same STX command.
+  # Invoke it directly to avoid the nested framework process on Windows and
+  # retain the actual compiler output. Use the already locked local package.
+  Run-Step 'Compiling views' $bun @('x', '--no-install', '--bun', '@stacksjs/stx', 'build', '--pages', 'resources/views', '--out', 'dist')
   $desktop = [Environment]::GetFolderPath('Desktop')
   $shell = New-Object -ComObject WScript.Shell
   $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Settlers III Mod.lnk'))
