@@ -14,8 +14,8 @@ const accounts = {
 export type Who = keyof typeof accounts
 
 /** The page the checks drive, resolved from the server's base address. */
-export function playUrl(base: string): string {
-  return new URL('play', base).href
+export function playUrl(base: string, mode: 'vanilla' | 'mod' = 'vanilla'): string {
+  return new URL(mode === 'vanilla' ? 'play?vanilla=1' : 'play', base).href
 }
 
 async function csrf(origin: string): Promise<{ cookie: string, token: string }> {

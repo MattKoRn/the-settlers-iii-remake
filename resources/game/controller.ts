@@ -37,7 +37,7 @@ const MAP_SIZE = 96
 export function catalogFor(profile: RulesProfile, civilization = 'roman') {
   return profile.buildings.filter(b => b.id !== 'castle').map(b => ({
     id: b.id, name: b.name, category: b.category, menu: BUILDING_MENU[b.id] ?? 'misc',
-    cost: Object.entries(b.cost).map(([good, n]) => `${n} ${good}`).join(' + '),
+    cost: Object.entries(b.cost).map(([good, n]) => `${formatNumber(n)} ${good}`).join(' + '),
     description: describe(b.id, profile),
     // The construction catalog shows the same original artwork as the map; a civilization's own is filed under its name.
     image: `/assets/settlers-original/${civilization === 'roman' ? '' : `${civilization}/`}${b.id}.png`,
@@ -49,17 +49,17 @@ export const goods = rules.goods
 
 function describe(id: string, profile = rules): string {
   const b = profile.buildings.find(r => r.id === id)!, w = b.workflow
-  if (b.storage) return `Stores up to ${b.storage.piles} piles of ${b.storage.capacity} goods marked for storage.`
-  if (b.residents) return `Houses ${b.residents.count} new settlers, who arrive one at a time.`
-  if (b.garrison) return `Claims land within ${b.territory} tiles and holds ${b.garrison.infantry} infantry and ${b.garrison.bowmen} bowmen.`
-  if (!b.military && !b.territory && b.vision > 24) return `Watches over the land within ${b.vision} tiles; it claims none.`
+  if (b.storage) return `Stores up to ${formatNumber(b.storage.piles)} piles of ${formatNumber(b.storage.capacity)} goods marked for storage.`
+  if (b.residents) return `Houses ${formatNumber(b.residents.count)} new settlers, who arrive one at a time.`
+  if (b.garrison) return `Claims land within ${formatNumber(b.territory)} tiles and holds ${formatNumber(b.garrison.infantry)} infantry and ${formatNumber(b.garrison.bowmen)} bowmen.`
+  if (!b.military && !b.territory && b.vision > 24) return `Watches over the land within ${formatNumber(b.vision)} tiles; it claims none.`
   if (b.id === 'barracks') return 'Turns carriers into soldiers with the swords, spears and bows delivered here.'
   if (b.temple === 'small') return 'Turns each delivered wine into manna, one offering at a time. Manna buys promotions.'
   if (b.temple === 'large') return 'Pleases Jupiter once with manna when completed and brings a priest every five minutes.'
-  if (w.kind === 'cultivate' && w.slope) return `A ${b.worker} plants vines on slopes within ${w.radius} tiles and presses ripe grapes into ${w.output}.`
-  if (b.territory) return `Claims land within ${b.territory} tiles once completed.`
-  if (w.kind === 'harvest') return `A ${b.worker} fetches ${w.object === 'tree' ? 'trees' : 'stone'} within ${w.radius} tiles and returns ${w.output}.`
-  if (w.kind === 'plant') return `A ${b.worker} plants saplings within ${w.radius} tiles.`
+  if (w.kind === 'cultivate' && w.slope) return `A ${b.worker} plants vines on slopes within ${formatNumber(w.radius)} tiles and presses ripe grapes into ${w.output}.`
+  if (b.territory) return `Claims land within ${formatNumber(b.territory)} tiles once completed.`
+  if (w.kind === 'harvest') return `A ${b.worker} fetches ${w.object === 'tree' ? 'trees' : 'stone'} within ${formatNumber(w.radius)} tiles and returns ${w.output}.`
+  if (w.kind === 'plant') return `A ${b.worker} plants saplings within ${formatNumber(w.radius)} tiles.`
   if (w.kind === 'cultivate') return `A ${b.worker} sows fields and harvests ripe ${w.output}.`
   if (w.kind === 'extract') return w.food ? `A miner digs ${w.output} from the deposit below. Prefers ${w.food.preferred}.` : w.resource === 'water' ? 'A waterworker collects fresh water from rivers in the working area.' : 'A fisher catches fish from sea water in the working area.'
   if (w.kind === 'process') return `Turns ${Object.keys(w.inputs).join(' and ')} into ${Object.keys(w.outputs).join(' and ')}.`
@@ -199,7 +199,7 @@ function inspect(session: Session, id: number, me: number) {
     progress: b.phase === 'leveling' ? 0 : b.phase === 'building' ? (total - b.workRemaining) / total : 'work' in rule.workflow ? b.cycle / rule.workflow.work : 1,
     worker: worker ? `${worker.profession} #${worker.id}` : rule.worker ? 'none' : 'not needed',
     stocks: [...session.state.stacks.values()].filter(s => s.building === b.id).map(s => ({ role: s.role, good: s.good, amount: s.amount, capacity: s.capacity })),
-    garrison: rule.garrison ? `${session.view(me).buildings.find(v => v.id === b.id)?.garrison ?? 0} of ${rule.garrison.infantry + rule.garrison.bowmen} soldiers inside` : null,
+    garrison: rule.garrison ? `${formatNumber(session.view(me).buildings.find(v => v.id === b.id)?.garrison ?? 0)} of ${formatNumber(rule.garrison.infantry + rule.garrison.bowmen)} soldiers inside` : null,
     workArea: 'radius' in rule.workflow ? { ...b.workArea, radius: rule.workflow.radius } : null,
     description: describe(b.type, session.rules),
   }
@@ -277,6 +277,8 @@ export interface MatchStatus { turn: number, verified: number, resyncs: number, 
 export interface MountOptions {
   /** A guest game runs the same simulation but never reads or writes the signed-in player's checkpoints. */
   guest?: boolean
+  /** Explicitly disable progression for vanilla play and fidelity regression checks. */
+  progression?: boolean
   /** An online match: the server's turns drive the simulation instead of the local clock. */
   match?: MatchLink
 }
@@ -284,7 +286,7 @@ export interface MountOptions {
 export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) => void, reduceMotion: () => boolean, overview?: HTMLCanvasElement, options: MountOptions = {}) {
   const link = options.match, me = link?.player ?? PLAYER
   const device = (): Storage | null => { try { return window.localStorage } catch { return null } }
-  const progress = !link && !options.guest ? new Progression(device()) : null
+  const progress = !link && !options.guest && options.progression !== false ? new Progression(device()) : null
   const modal = (): boolean => !!(progress?.view.open || progress?.view.offline)
   let progressHeartbeat = 0, profileHidden = false
   let ownAI: EconomicAI | null = null
@@ -632,7 +634,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const { type, ...fields } = order
     const error = send(type, fields)
     const how = type === 'attack' ? 'march to attack' : 'mode' in fields && fields.mode === 'patrol' ? 'patrol between here and there' : 'append' in fields ? 'add that waypoint' : 'mode' in fields && fields.mode === 'forced' ? 'march there, ignoring enemies' : 'march there'
-    report(error ?? `${order.soldiers.length} ${order.soldiers.length === 1 ? 'soldier will' : 'soldiers will'} ${how}.`)
+    report(error ?? `${formatNumber(order.soldiers.length)} ${order.soldiers.length === 1 ? 'soldier will' : 'soldiers will'} ${how}.`)
   }
   const on = <K extends keyof HTMLElementEventMap>(name: K, handler: (event: HTMLElementEventMap[K]) => void, options: AddEventListenerOptions = {}): void => canvas.addEventListener(name, handler as EventListener, { ...options, signal: lifetime.signal })
   // Left drag marks soldiers in a rectangle, as in the original; the right or middle button, or a finger, pans.
@@ -654,7 +656,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       const { x0, y0, x1, y1 } = band, z = renderer.camera.zoom
       const inside = soldiersOnScreen().filter(({ at }) => at.x >= Math.min(x0, x1) && at.x <= Math.max(x0, x1) && at.y - 14 * z >= Math.min(y0, y1) && at.y - 14 * z <= Math.max(y0, y1)).map(s => s.id)
       troops.band(inside, modifiers(event))
-      report(troops.selected().length ? `${troops.selected().length} soldiers marked. Right-click to move them; hold Ctrl to ignore enemies, Shift to add waypoints, Alt to patrol.` : 'No soldiers in that area.')
+      report(troops.selected().length ? `${formatNumber(troops.selected().length)} soldiers marked. Right-click to move them; hold Ctrl to ignore enemies, Shift to add waypoints, Alt to patrol.` : 'No soldiers in that area.')
     }
     else if (pointer && !pointer.moved && ready_ && pointer.button === 2) {
       cursor = renderer.pick(session!, event.clientX, event.clientY)
@@ -670,7 +672,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       else if (hit !== null) {
         troops.click(hit, modifiers(event))
         const count = troops.selected().length
-        report(`${count} ${count === 1 ? 'soldier' : 'soldiers'} marked. Right-click where they should go.`)
+        report(`${formatNumber(count)} ${count === 1 ? 'soldier' : 'soldiers'} marked. Right-click where they should go.`)
       }
       else {
         if (!tool && !event.shiftKey) troops.clear()
@@ -705,16 +707,16 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (event.key === 'Tab' && troops.selected().length) {
       event.preventDefault()
       troops.wounded()
-      report(troops.selected().length ? `${troops.selected().length} wounded soldiers stay marked. Send them to a healer's hut.` : 'None of the marked soldiers is wounded.')
+      report(troops.selected().length ? `${formatNumber(troops.selected().length)} wounded soldiers stay marked. Send them to a healer's hut.` : 'None of the marked soldiers is wounded.')
     }
     const digit = /^Digit([1-9])$/.exec(event.code)
     if (digit && ready) {
       event.preventDefault()
       if (!event.altKey) thief = null
       const n = Number(digit[1]), center = troops.key(n, modifiers(event))
-      if (event.altKey) report(`Group ${n} holds ${troops.selected().length} soldiers. Press ${n} to mark them, twice to find them.`)
+      if (event.altKey) report(`Group ${n} holds ${formatNumber(troops.selected().length)} soldiers. Press ${n} to mark them, twice to find them.`)
       else if (center) renderer.home(center, map.elevation[center.y * map.width + center.x])
-      else report(troops.selected().length ? `Group ${n}: ${troops.selected().length} soldiers marked.` : `Group ${n} is empty. Mark soldiers and press Alt+${n}.`)
+      else report(troops.selected().length ? `Group ${n}: ${formatNumber(troops.selected().length)} soldiers marked.` : `Group ${n} is empty. Mark soldiers and press Alt+${n}.`)
     }
     if (event.key === ' ' && !link) speed = speed === 0 ? 1 : 0
     if (event.key === 'Escape') { tool = null; selected = null; thief = null; troops.clear() }
@@ -923,7 +925,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     weight(key: string, delta: number) {
       if (!session) return
       const value = Math.max(0, Math.min(10, (session.state.players[me - 1]!.settings.toolWeights[key] ?? 1) + delta))
-      report(send('settings', { settings: { toolWeights: { [key]: value } } }) ?? `${key} priority set to ${value}.`)
+      report(send('settings', { settings: { toolWeights: { [key]: value } } }) ?? `${key} priority set to ${formatNumber(value)}.`)
     },
     /** Moves a good in the transport chain: up or down one place, or to the top or bottom (manual: Transportation Priorities). */
     priority(key: string, move: 'up' | 'down' | 'top' | 'bottom') {
@@ -938,18 +940,18 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     distribute(good: string, type: string, delta: number) {
       if (!session) return
       const value = Math.max(0, Math.min(10, (session.state.players[me - 1]!.settings.distribution?.[good]?.[type] ?? 1) + delta))
-      report(send('settings', { settings: { distribution: { [good]: { [type]: value } } } }) ?? (value ? `The ${(session?.rules ?? rules).buildings.find(b => b.id === type)?.name ?? type} now gets share ${value} of the ${good}.` : `No ${good} goes to the ${rules.buildings.find(b => b.id === type)?.name ?? type} now.`))
+      report(send('settings', { settings: { distribution: { [good]: { [type]: value } } } }) ?? (value ? `The ${(session?.rules ?? rules).buildings.find(b => b.id === type)?.name ?? type} now gets share ${formatNumber(value)} of the ${good}.` : `No ${good} goes to the ${rules.buildings.find(b => b.id === type)?.name ?? type} now.`))
     },
     limit(kind: 'builders' | 'diggers', delta: number) {
       if (!session) return
       const settings = session.state.players[me - 1]!.settings, key = kind === 'builders' ? 'builderLimit' : 'diggerLimit'
       const value = Math.max(0, Math.min(1000, settings[key] + delta))
-      report(send('settings', { settings: { [key]: value } }) ?? `At most ${value} ${kind}.`)
+      report(send('settings', { settings: { [key]: value } }) ?? `At most ${formatNumber(value)} ${kind}.`)
     },
     carrierRatio(delta: number) {
       if (!session) return
       const value = Math.max(0, Math.min(100, session.state.players[me - 1]!.settings.carrierRatio + delta))
-      report(send('settings', { settings: { carrierRatio: value } }) ?? `At least ${value}% of settlers stay carriers.`)
+      report(send('settings', { settings: { carrierRatio: value } }) ?? `At least ${formatNumber(value)}% of settlers stay carriers.`)
     },
     dispose() {
       if (disposed) return

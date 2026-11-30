@@ -48,6 +48,7 @@ jobs:
           trap 'kill "$settlers_server_pid" "$settlers_api_pid"' EXIT
           for attempt in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:3478/ && break; sleep 1; done
           bun run test:browser http://127.0.0.1:3450/
+          bun tests/browser/progression.ts http://127.0.0.1:3450/
           bun tests/browser/home.ts http://127.0.0.1:3450/
           bun tests/browser/replay.ts
           bun tests/browser/multiplayer.ts http://127.0.0.1:3450/

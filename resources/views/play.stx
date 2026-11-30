@@ -6,7 +6,7 @@ definePageMeta({ middleware: ['auth'] })
 import { mountGame, snapshot } from '../game/controller'
 import { controlLayout } from '../game/control-layout'
 import { chooseMenu, initialMenu, LABELS, menuImage, MENUS, openMenu } from '../game/menus'
-import type { Game } from '../game/controller'
+import type { Game, MountOptions } from '../game/controller'
 import { parseMapSeed } from '../game/setup'
 import { goodIcon, goodName } from '../game/good-icons'
 import { matchLink, showMatch } from '../game/multiplayer'
@@ -60,6 +60,7 @@ const seedError = state('')
 // An online match is addressed by its code in the URL; its absence is the ordinary single-player game.
 const room = String(useRoute().query.room ?? '').trim().toUpperCase()
 const online = room !== ''
+const vanilla = String(useRoute().query.vanilla ?? '') === '1'
 const opponent = state('')
 const seatName = state('Rome')
 const reduceMotion = usePreferredReducedMotion()
@@ -95,7 +96,7 @@ onMount(() => {
   const canvas = map.current
   void (async () => {
     try {
-      let options = {}
+      let options: MountOptions = { progression: !vanilla }
       if (online) {
         // The server decides which seat is this player's; the page only asks.
         const info = await showMatch(room)
@@ -486,4 +487,5 @@ onDestroy(() => game?.dispose())
 .restart-panel input::placeholder { color:var(--muted); opacity:1; }
 .restart-panel input:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
 @media(max-width:760px) { .restart-dialog .restart-panel { padding:18px; width:calc(100vw - 24px); max-height:calc(100dvh - 24px); } }
+.restart-dialog.progression-dialog .progression-panel { width:min(760px,calc(100vw - 24px)); max-height:calc(100dvh - 36px); }
 </style>

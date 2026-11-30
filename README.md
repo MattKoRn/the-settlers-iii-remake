@@ -74,6 +74,10 @@ In a single-player settlement:
   in-game upgrade chat. Computer players receive temporary seeded profiles
   around the player's mean upgrade level when a world is adopted.
 
+To play the original engineering rules without progression, add `?vanilla=1`
+to the game URL. The existing fidelity browser checks use this mode, while
+the mod has its own browser regression scenario.
+
 These are intentionally non-fidelity mod mechanics. They do not affect online
 matches, guest demos, or ordinary engine sessions that have no mod context.
 The independent profile uses browser storage and is not account-synced or

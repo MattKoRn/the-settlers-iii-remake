@@ -197,13 +197,15 @@ export class Progression {
 
 /** Computer profiles are temporary and scaled by the player's average level, with per-stat seeded variance. */
 export function computerLevels(levels: Levels, seed: number, player: number): Levels {
-  const average = UPGRADES.reduce((sum, u) => sum + level(levels, u.id), 0n) / BigInt(UPGRADES.length)
+  const total = UPGRADES.reduce((sum, u) => sum + level(levels, u.id), 0n)
+  const denominator = BigInt(UPGRADES.length * 100)
   let state = (seed ^ Math.imul(player, 0x9e3779b9)) >>> 0
   const result: Levels = {}
   for (const u of UPGRADES) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
     const percent = BigInt(65 + state % 71)
-    const n = (average * percent + BigInt(state % 100)) / 100n
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    const n = (total * percent + BigInt(state) % denominator) / denominator
     result[u.id] = (u.cap !== null && n > BigInt(u.cap) ? BigInt(u.cap) : n).toString()
   }
   return result

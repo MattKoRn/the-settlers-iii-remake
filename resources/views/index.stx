@@ -43,6 +43,7 @@ const status = [
 
 <script client>
 import { catalog, mountGame, snapshot } from '../game/controller'
+import { formatNumber } from '../game/progression'
 import type { Game } from '../game/controller'
 import { goodIcon, goodName } from '../game/good-icons'
 
@@ -60,7 +61,7 @@ const demoCanvas = useRef<HTMLCanvasElement>('demoMap')
 const started = state(false)
 const demo = state(snapshot(null, null, 'Preparing the original graphics and your settlement...', 1))
 const tool = state('')
-const stockText = derived(() => demo().goods.filter(item => item.amount > 0).slice(0, 6).map(item => `${item.key} ${item.amount}`).join(', ') || 'none yet')
+const stockText = derived(() => demo().goods.filter(item => item.amount > 0).slice(0, 6).map(item => `${item.key} ${formatNumber(item.amount)}`).join(', ') || 'none yet')
 const shown = derived(() => demo().goods.filter(item => item.amount > 0).slice(0, 8))
 useColorMode()
 const reduceMotion = usePreferredReducedMotion()
@@ -148,7 +149,7 @@ onDestroy(() => demoGame?.dispose())
             <div class="flex flex-wrap gap-x-5 gap-y-1 items-center justify-between px-4 py-2.5 text-stone-300 text-xs bg-stone-950 border-stone-800 border-t" aria-live="polite">
               <p id="demo-message" class="m-0 font-medium text-amber-100">{{ demo().message }}</p>
               <p :if="demo().selected" id="demo-building" class="m-0 text-stone-200">{{ demo().selected?.name }}: {{ demo().selected?.phase === 'active' ? 'Built' : 'Under construction' }}. {{ demo().selected?.status }}</p>
-              <p class="flex flex-wrap gap-x-4 gap-y-1 items-center m-0 tabular-nums text-stone-400"><span>{{ demo().buildings }} {{ demo().buildings === 1 ? 'building' : 'buildings' }}</span><span :for="item in shown()" class="flex gap-1.5 items-center text-stone-200" :title="goodName(item.key)"><span class="h-4 w-4 text-amber-300" :class="goodIcon(item.key)" aria-hidden="true"></span>{{ goodName(item.key) }} {{ item.amount }}</span><span id="demo-stock" class="sr-only">{{ stockText() }}</span></p>
+              <p class="flex flex-wrap gap-x-4 gap-y-1 items-center m-0 tabular-nums text-stone-400"><span>{{ formatNumber(demo().buildings) }} {{ demo().buildings === 1 ? 'building' : 'buildings' }}</span><span :for="item in shown()" class="flex gap-1.5 items-center text-stone-200" :title="goodName(item.key)"><span class="h-4 w-4 text-amber-300" :class="goodIcon(item.key)" aria-hidden="true"></span>{{ goodName(item.key) }} {{ formatNumber(item.amount) }}</span><span id="demo-stock" class="sr-only">{{ stockText() }}</span></p>
             </div>
           </div>
           <p class="mb-0 mt-3 text-stone-500 text-xs dark:text-stone-500">This guest settlement resets when you leave. Sign in to start your own settlement with device saves. Original art and sound: The Settlers III, Blue Byte / Ubisoft (free Amazons demo). Choose a hut, then tap or click open ground inside your border, or press Enter. Drag with a finger or the right mouse button to pan. Arrow keys select a tile; Enter builds or inspects. Hold Ctrl or Cmd and scroll to zoom. <a href="/credits" class="text-amber-800 dark:text-amber-400">Credits and removal requests</a>.</p>
