@@ -52,7 +52,7 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
     const [xMin, xMax] = options.columns?.(y) ?? [0, map.width - 1]
     for (let x = Math.max(0, xMin); x <= Math.min(map.width - 1, xMax); x++) {
       const t = y * map.width + x, object = perceivedObject(map, viewer, t)
-      if (seen(t) && borderPostAt(map, rules, t)) {
+      if (map.owner[t] && seen(t) && borderPostAt(map, rules, t)) {
         // getZ(-0.1, y), with z_per_y = 1/(mapHeight*100),
         // places these behind every ordinary map object, not inside terrain.
         items.push({ kind: 'border', sprite: borderPostImage.key, frame: 0, view: toView(x, y, map.elevation[t]!), depth: y - map.height * 10, tile: t, entity: t, owner: map.owner[t]! })
@@ -87,10 +87,10 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
   }
   const civilization = (owner: number): string => state.players[owner - 1]?.civilization ?? 'roman'
   for (const b of [...state.buildings.values(), ...(viewer.memory?.buildings ?? [])]) {
-    const rule = rules.buildings.find(r => r.id === b.type)!
+    if (b.y < yMin - 10 || b.y > yMax + 10) continue
+    const rule = session.context.building.get(b.type)!
     const remembered = 'elevation' in b
     if (!remembered && b.owner !== options.player && !rule.footprint.some(([dx, dy]) => seen((b.y + dy) * map.width + b.x + dx))) continue
-    if (b.y < yMin - 10 || b.y > yMax + 10) continue
     const view = toView(b.x, b.y, remembered ? b.elevation : map.elevation[b.y * map.width + b.x]!)
     if (options.visiblePoint && !options.visiblePoint(view)) continue
     const total = Object.values(rule.cost).reduce((a, n) => a + n, 0) || 1
@@ -113,7 +113,7 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
     if (options.visiblePoint && !options.visiblePoint(view)) continue
     let frame = spriteDirection(s.dir) * 12 + (walking && !options.reduceMotion ? 1 + Math.floor(step * 11) % 11 : 0)
     // Soldiers wear their rank's original sequence; health is shown as a share of the rank's maximum.
-    const soldier = s.soldier ? rules.professions.find(p => p.id === s.profession)?.soldier : undefined
+    const soldier = s.soldier ? session.context.profession.get(s.profession)?.soldier : undefined
     // A soldier between blows plays its rank's strike sequence; its direction faces the target.
     const striking = !!soldier && s.action === 'working' && s.soldier!.cooldown > 0
     let sprite = soldier ? `${striking ? 'strike' : 'soldier'}:${s.profession}-${s.soldier!.rank}` : s.cargo ? `carry:${s.cargo}` : s.profession === rules.religion?.priest ? 'priest' : s.profession === 'geologist' ? 'geologist' : 'worker'

@@ -19,3 +19,11 @@ test('camera cuts to combat but holds the same battle subject and ignores patien
   expect(chooseCameraTarget(subjects, 1, 6, true)?.id).toBe(6)
   expect(chooseCameraTarget([subjects[0]!, subjects[3]!], 1, 6)?.id).toBe(1)
 })
+
+
+test('brief idle moments retain a worker until a new active subject appears', () => {
+  const idle = subject(2, 'idle'), active = subject(3, 'walking')
+  expect(chooseCameraTarget([idle], 1, 2)?.id).toBe(2)
+  expect(chooseCameraTarget([idle, active], 1, 2)?.id).toBe(3)
+  expect(chooseCameraTarget([idle], 1, null)).toBeUndefined()
+})

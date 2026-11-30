@@ -221,7 +221,14 @@ export function missionFromVictory(victory: OriginalVictory, player: number, num
   }
   if (victory.destroyBuildings.enabled) unsupported.push('destroy-buildings goals need decoded building identities (S3-006)')
   if (victory.survive.enabled) unsupported.push('survive goals have unverified duration units (S3-006)')
-  if (objectives.length && !unsupported.length) triggers.push({ id: 'victory', when: { kind: 'all', of: objectives.map(o => ({ kind: 'objective-complete' as const, objective: o.id })) }, then: [{ kind: 'victory', player }] })
+  if (objectives.length > MISSION_LIMITS.objectives) unsupported.push('too many decoded objectives for this engine')
+  if (objectives.length && !unsupported.length) {
+    // Imported objectives may exceed a single conjunction's 32-child limit.
+    const conditions: Condition[] = objectives.map(o => ({ kind: 'objective-complete', objective: o.id }))
+    const groups: Condition[] = []
+    for (let i = 0; i < conditions.length; i += 32) groups.push({ kind: 'all', of: conditions.slice(i, i + 32) })
+    triggers.push({ id: 'victory', when: groups.length === 1 ? groups[0]! : { kind: 'all', of: groups }, then: [{ kind: 'victory', player }] })
+  }
   return { definition: { id: 'original-victory', version: 1, objectives, triggers }, unsupported }
 }
 

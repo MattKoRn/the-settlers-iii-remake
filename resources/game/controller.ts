@@ -215,7 +215,7 @@ export type Snapshot = ReturnType<typeof snapshot>
 export type Game = ReturnType<typeof mountGame>
 
 export type Landscape = 'generated' | 'tutorial' | 'rival' | 'amazons'
-export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-objectives-') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
+export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-conquest-') ? 'Original map conquest' : session?.identity.content.id.startsWith('gold-map-objectives-') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
 
 function generatedSeed(session: Session): number | null {
   const { id, digest } = session.identity.content
@@ -414,6 +414,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; manualUntilTick = 0
+    sinceUpdate = sinceSave = sinceMinimap = 0
     troops = createTroops(() => session, me)
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
@@ -454,7 +455,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const command = { tick: session.state.tick, player: me, seq: seq++, type, ...fields } as Command
     const rejected = session.enqueue(command)
     if (rejected) return rejected.reason ?? 'That order was refused.'
-    // Orders take effect on the next simulation tick, even while paused.
+    // Manual commands can advance a tick even while paused. Do not skip
+    // rival decisions scheduled on that tick; the human order takes priority
+    // over our own autoplay for this tick.
+    for (const computer of computers) stepAI(session, computer.ai, computer.sequence, ((computer.ai.player - 1) * 17) % computer.ai.interval)
     session.advance(1)
     const result = session.state.results.find(r => r.seq === command.seq && r.player === me)
     if (result?.ok && progress?.view.autoPlay) manualUntilTick = session.state.tick + session.rules.tickRate * 10
@@ -840,7 +844,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
         const now = performance.now()
         let tracked = cameraFocusId === null ? undefined : session.state.settlers.get(cameraFocusId)
-        if (now >= cameraRecheck || (tracked && (tracked.inside || tracked.owner !== me)) || (cameraFocusId !== null && !tracked)) {
+        if (now >= cameraRecheck || (tracked && (tracked.inside || tracked.action === 'inside' || tracked.soldier?.treatment || tracked.owner !== me)) || (cameraFocusId !== null && !tracked)) {
           cameraRecheck = now + 250
           const rotate = cameraTourAt > 0 && now >= cameraTourAt && !reduceMotion()
           tracked = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, rotate)
@@ -939,7 +943,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       setupOpen = open || !session
       emit()
     },
-    async restartGoldMap(assetId: string, requestedSeed?: number, objectives = false, preferredFaction: GoldFaction = 'roman') {
+    async restartGoldMap(assetId: string, requestedSeed?: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman') {
       if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.length) throw new Error('Original map sandbox is not ready.')
       const entry = goldMaps.find(map => map.asset === assetId)
       if (!entry) throw new Error('Choose a converted original map.')
@@ -952,7 +956,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives, preferredFaction)
       adopt(result.session); setupOpen = false; speed = 1
-      report(`${objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
+      report(`${objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()
     },
     async restartGold(setup: GoldGameSetup) {

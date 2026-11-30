@@ -25,7 +25,7 @@ export function availableGoldFactions(edition: unknown, hasImage: (key: string) 
 
 /** A free-for-all: a player wins only when every other player has lost their last completed military building. */
 export function goldElimination(players: number): MissionDefinition {
-  if (!Number.isInteger(players) || players < 2 || players > 4) throw new RangeError('A skirmish needs two to four players.')
+  if (!Number.isInteger(players) || players < 2 || players > 20) throw new RangeError('A skirmish needs two to twenty players.')
   const ids = Array.from({ length: players }, (_, i) => i + 1)
   const defeated = (player: number): Condition => ({ kind: 'player-defeated', player })
   const triggers: MissionDefinition['triggers'] = []
@@ -77,7 +77,7 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
  * Uses one matching civilization engineering profile, never the original mission script. */
-export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives = false, preferredFaction: GoldFaction = 'roman'): { session: Session, warnings: number } {
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman'): { session: Session, warnings: number } {
   validateMapSeed(seed)
   const input = asset.input
   const faction = originalMapFaction(input.players.map(player => player.civilization), preferredFaction)
@@ -88,7 +88,8 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   const world = worldFromOriginal(profile, input, true, fixed)
   const players: PlayerSetup[] = world.players.map((player, index) => ({ ...player, controller: index ? 'computer' : 'human' }))
   let mission: MissionDefinition | undefined
-  if (objectives) {
+  if (objectives === 'conquest') mission = goldElimination(players.length)
+  else if (objectives) {
     if (!asset.victory) throw new Error('No decoded victory records are available for this map. Choose sandbox mode instead.')
     // Numeric IDs follow the pinned original stack enumeration.
     const goods = ['', 'plank', 'stone', 'log', 'bread', 'coal', 'goldore', 'ironore', 'fish', 'grain', 'gold', 'iron', 'shovel', 'hammer', 'axe', 'pickaxe', 'saw', 'fishingrod', 'sword', 'bow', 'spear', 'wine', 'flour', 'pig', 'meat', 'sulfur', 'water', 'rice', 'gems', 'keg', '', '', 'scythe', 'liquor', 'mead', 'honey']
@@ -99,13 +100,17 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     if (translated.unsupported.length || !translated.definition.objectives.length) throw new Error('Original objectives are not fully translatable: ' + (translated.unsupported.join('; ') || 'no supported goals') + '. Choose sandbox mode instead.')
     mission = translated.definition
   }
-  const mode = objectives ? 'objectives' : 'sandbox'
+  const mode = objectives === 'conquest' ? 'conquest' : objectives ? 'objectives' : 'sandbox'
   const id = faction === 'roman' ? `gold-map-${mode}-v1:${slots.join('-')}` : `gold-map-${mode}-v2:${faction}:${slots.join('-')}`
   const session = createSession({ rules: profile, map: world.map, seed, players, piles: world.piles, ...(mission ? { mission } : {}),
     content: { id, digest: asset.source.sha256 } })
   if (Object.keys(session.skipped).length || players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1))) {
     session.dispose()
     throw new Error('This original map has starting entities that cannot be placed by the current engine. The previous settlement has not been replaced.')
+  }
+  if (objectives === 'conquest' && players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1 && b.phase === 'active' && session.context.building.get(b.type)?.military))) {
+    session.dispose()
+    throw new Error('Conquest requires every player to start with a completed military building. Choose sandbox mode instead.')
   }
   return { session, warnings: Object.values(world.diagnostics).reduce((sum, count) => sum + count, 0) }
 }

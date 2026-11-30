@@ -168,3 +168,14 @@ test('empty original stack records do not prevent sandbox startup', () => {
   expect(session.skipped).toEqual({})
   session.dispose()
 })
+
+
+test('original conquest is a separate identity with a restorable elimination mission', () => {
+  const { session } = createOriginalSandbox(originalFixture(), 2, 'conquest')
+  expect(session.identity.content.id).toBe('gold-map-conquest-v1:2-5')
+  expect(session.view(1).mission?.objectives[0]?.id).toBe('eliminate-rivals')
+  const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+  expect(copy.checksum()).toBe(session.checksum())
+  copy.dispose(); session.dispose()
+  expect(goldElimination(20).triggers).toHaveLength(40)
+})

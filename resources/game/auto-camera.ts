@@ -17,7 +17,9 @@ function rank(s: Settler, player: number): number {
 export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, current: number | null, rotate = false): Settler | undefined {
   let best = 0, first: Settler | undefined, following: Settler | undefined, previous: Settler | undefined
   for (const s of settlers) {
-    const priority = rank(s, player)
+    // A worker pausing between jobs remains a valid subject instead of
+    // throwing the camera back to the castle for a fraction of a second.
+    const priority = rank(s, player) || (s.id === current && s.owner === player && !s.inside && s.action !== 'inside' && !s.soldier?.treatment ? 1 : 0)
     if (!priority || priority < best) continue
     if (priority > best) { best = priority; first = following = previous = undefined }
     if (!first || s.id < first.id) first = s

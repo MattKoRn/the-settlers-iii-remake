@@ -109,6 +109,8 @@ export class Progression {
   private unreportedSeconds = 0
   private stored: string | null = null
   constructor(private device: Device | null, now = Date.now(), private rng: () => number = Math.random) {
+    // Callers supplying an invalid initial clock cannot poison later saves.
+    if (!Number.isSafeInteger(now) || now < 0) now = Date.now()
     this.seen = now
     try {
       const raw = this.device?.getItem(PROFILE_KEY) ?? null
@@ -251,7 +253,7 @@ export class Progression {
       }
     }
     const choices = this.eligible()
-    for (let i = 0; i < count; i++) this.roll(drops, choices)
+    for (let i = 0; i < count && choices.length; i++) this.roll(drops, choices)
     this.announce(drops, 'offline')
     return drops
   }

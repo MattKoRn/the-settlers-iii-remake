@@ -308,6 +308,13 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   const barracks = view.buildings.some(b => b.owner === o.player && b.type === 'barracks' && b.phase === 'active' && !b.suspended)
   if (barracks && carriers >= reserve + 5 && !o.settings.recruit?.automatic) orders.push({ type: 'settings', settings: { recruitAutomatic: true } })
   else if (o.settings.recruit?.automatic && (!barracks || carriers <= reserve + 2)) orders.push({ type: 'settings', settings: { recruitAutomatic: false } })
+  // Promotions spend only observed manna and affect subsequent recruits.
+  // Select the lowest rank, with a stable profession order for equal ranks.
+  const faith = view.religion
+  if (faith && faith.next !== null && faith.manna >= faith.next) {
+    const classes = Object.entries(faith.ranks).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    if (classes.length) orders.push({ type: 'promote', profession: classes[0]![0] })
+  }
   const mine = view.settlers.filter(s => s.owner === o.player && s.rank !== undefined)
   if (!mine.length) return orders
   // Leave the same last troop that an ID-ordered group command would keep.
@@ -401,6 +408,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
  */
 export function economicAI(player: number, options: { interval?: number, maxSites?: number, military?: MilitaryPolicy } = {}): EconomicAI {
   const interval = options.interval ?? 80, maxSites = options.maxSites ?? 2
+  if (!Number.isSafeInteger(interval) || interval < 1 || !Number.isSafeInteger(maxSites) || maxSites < 0) throw new RangeError('Invalid AI decision cadence or construction quota')
   const policy = options.military ? [...POLICY, ...ARMS] : POLICY, stored = options.military ? [...STORED, ...MILITARY_STORED] : STORED
   // Decisions derive only from the observation, never from memory, so a restored game decides the same way.
   const ai: EconomicAI = {

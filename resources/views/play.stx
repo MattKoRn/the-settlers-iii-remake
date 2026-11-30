@@ -65,7 +65,7 @@ const goldSize = state<GoldSize>(128)
 const goldOpponents = state(1)
 const goldBusy = state(false)
 const goldMap = state('')
-const goldObjectives = state(false)
+const goldObjectives = state<boolean | 'conquest'>(false)
 const goldMapChoices = derived(() => view().goldMaps.filter(entry => sandboxCandidate(entry) && (entry.civilizations?.every(civ => civ === 255) ? view().goldFactions.length > 0 : view().goldFactions.includes(originalMapFaction(entry.civilizations)!))))
 const goldMapFreeChoice = derived(() => !!goldMap() && !!view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.every(civ => civ === 255))
 const goldChoices = derived(() => view().goldFactions)
@@ -205,7 +205,7 @@ onDestroy(() => game?.dispose())
           <p>{{ view().outcome === 'won' ? 'Your opponent holds no castle or tower. The land is yours.' : 'You hold no castle or tower. The land has fallen.' }}</p>
           <a href="/multiplayer" class="quiet-button">Back to the lobby</a>
         </div>
-        <div class="map-caption"><span class="map-location">{{ view().map }}</span><span>{{ view().map === 'Original tutorial map' ? 'Original T1 tutorial map' : view().map === 'Computer rival' ? 'Computer settlements build economies and armies by the same rules' : view().map === 'Original Gold map sandbox' ? 'Imported original map, experimental sandbox' : view().map === 'Experimental original objectives' ? 'Imported map with translated objectives' : 'A generated landscape, not an original map' }}</span><span class="map-seed" :if="view().seed !== null">Map seed {{ view().seed }}</span></div>
+        <div class="map-caption"><span class="map-location">{{ view().map }}</span><span>{{ view().map === 'Original tutorial map' ? 'Original T1 tutorial map' : view().map === 'Computer rival' ? 'Computer settlements build economies and armies by the same rules' : view().map === 'Original map conquest' ? 'Imported map with remake conquest rules' : view().map === 'Original Gold map sandbox' ? 'Imported original map, experimental sandbox' : view().map === 'Experimental original objectives' ? 'Imported map with translated objectives' : 'A generated landscape, not an original map' }}</span><span class="map-seed" :if="view().seed !== null">Map seed {{ view().seed }}</span></div>
         <div class="flex gap-1 map-controls" aria-label="Simulation speed">
           <button type="button" class="map-button" @click="game?.home()" title="Center on the castle (H)" aria-label="Center on the castle"><span class="i-hugeicons-location-01" aria-hidden="true"></span></button>
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 0" @click="game?.speed(view().speed === 0 ? 1 : 0)" aria-label="Pause or resume simulation">{{ view().speed === 0 ? 'Play' : 'Pause' }}</button>
@@ -253,7 +253,7 @@ onDestroy(() => game?.dispose())
               </select>
               <p class="guide-note">Experimental: maps with up to twenty players of a single civilization can start. Free-choice slots use the map's fixed civilization, or your chosen civilization if every slot is free choice. Original scripts and teams are not executed. Unsupported starts are refused.</p>
             </fieldset>
-            <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives()" @click="goldObjectives.set(true)">Translated objectives (experimental)</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. If refused, try free sandbox.</p></fieldset>
+            <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === true" @click="goldObjectives.set(true)">Translated objectives (experimental)</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === 'conquest'" @click="goldObjectives.set('conquest')">Conquest</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. Conquest uses remake rules: capture every rival's last military building. If refused, try free sandbox.</p></fieldset>
             <p :if="view().goldMaps.length" class="guide-note">{{ goldMapChoices().length }} sandbox candidates out of {{ view().goldMaps.length }} installed maps. Other maps require more engine support.</p>
             <p :if="view().goldMapError" class="guide-note">{{ view().goldMapError }}</p>
             <fieldset :if="!goldMap() || goldMapFreeChoice()"><legend>Your civilization</legend><div class="flex flex-wrap gap-2">

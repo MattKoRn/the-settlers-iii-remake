@@ -233,3 +233,12 @@ test('invalid lifecycle timestamps cannot corrupt offline credit', () => {
   expect(total(p.view.levels)).toBe(1n)
   expect(JSON.parse(store.getItem(PROFILE_KEY)!).lastSeen).toBe(601000)
 })
+
+
+test('offline progress recovers from invalid initial timestamp', () => {
+  const store = device(), p = new Progression(store, NaN, () => 0)
+  const saved = JSON.parse(store.getItem(PROFILE_KEY)!)
+  expect(Number.isSafeInteger(saved.lastSeen)).toBe(true)
+  p.resume(saved.lastSeen + 600000)
+  expect(total(p.view.levels)).toBe(1n)
+})

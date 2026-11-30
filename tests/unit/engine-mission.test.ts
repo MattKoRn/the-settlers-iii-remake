@@ -97,3 +97,17 @@ describe('mission runtime', () => {
     expect(s.view(1).events.some(e => e.type === 'outcome')).toBe(true)
   })
 })
+
+
+test('translated victory with more than 32 goals uses valid nested conjunctions', () => {
+  const { definition, unsupported } = missionFromVictory({
+    killPlayers: { enabled: false, players: [] },
+    destroyBuildings: { enabled: false, targets: [] },
+    conquerPositions: { enabled: true, positions: Array.from({ length: 33 }, (_, i) => ({ enabled: true, x: i, y: 1 })) },
+    survive: { enabled: false, durations: [] },
+    produceGoods: { enabled: false, goals: [] },
+  }, 1, new Map([[0, 1]]), () => null)
+  expect(unsupported).toEqual([])
+  expect(definition.objectives).toHaveLength(33)
+  expect(() => validateMission(definition, { players: 1, width: 96, height: 96, goods: rules.goods, buildings: rules.buildings.map(b => b.id) })).not.toThrow()
+})

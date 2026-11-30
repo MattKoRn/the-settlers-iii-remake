@@ -288,8 +288,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx!.restore()
     }
     // Visible tile range for entity culling.
-    const yMin = Math.max(0, Math.floor((-camera.y / z) / 9) - 2), yMax = Math.min(map.height - 1, Math.ceil(((height - camera.y) / z + 520) / 9) + 2)
-    const columns = (y: number): [number, number] => [Math.floor(((-camera.x) / z + y * 8) / 16) - 2, Math.ceil(((width - camera.x) / z + y * 8) / 16) + 2]
+    // Include the actual atlas extent: a tall tree or wide building can
+    // remain visible when its anchor tile is just outside the viewport.
+    const yMin = Math.max(0, Math.floor((-camera.y / z - spriteMargin) / 9) - 2), yMax = Math.min(map.height - 1, Math.ceil(((height - camera.y) / z + 520 + spriteMargin) / 9) + 2)
+    const columns = (y: number): [number, number] => [Math.floor(((-camera.x) / z + y * 8 - spriteMargin) / 16) - 2, Math.ceil(((width - camera.x) / z + y * 8 + spriteMargin) / 16) + 2]
     const visiblePoint = (p: Point): boolean => p.x * z + camera.x >= -spriteMargin * z && p.x * z + camera.x <= width + spriteMargin * z && p.y * z + camera.y >= -spriteMargin * z && p.y * z + camera.y <= height + spriteMargin * z
     const items = scene(session, { player: options.player, rows: [yMin, yMax], columns, reduceMotion: options.reduceMotion, visiblePoint })
     for (const b of state.buildings.values()) {
