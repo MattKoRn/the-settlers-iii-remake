@@ -96,7 +96,7 @@ onMount(() => {
   const canvas = map.current
   void (async () => {
     try {
-      let options: MountOptions = { progression: !vanilla }
+      let options: MountOptions = { progression: !vanilla, xbrz: !vanilla }
       if (online) {
         // The server decides which seat is this player's; the page only asks.
         const info = await showMatch(room)
@@ -168,6 +168,7 @@ onDestroy(() => game?.dispose())
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 1" @click="game?.speed(1)">1x</button>
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 2" @click="game?.speed(2)">2x</button>
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 4" @click="game?.speed(4)">4x</button>
+          <button type="button" class="map-button" id="xbrz-toggle" :disabled="!view().ready" :aria-pressed="view().xbrz" @click="game?.toggleXbrz()" title="2x xBRZ edge-aware graphics filter">xBRZ: {{ view().xbrz ? 'On' : 'Off' }}</button>
         </div>
         <div :if="view().progress.enabled" class="progress-controls" aria-label="Permanent progression">
           <button type="button" class="map-button" :disabled="!view().ready" @click="game?.toggleUpgrades()" title="Permanent upgrades (U)">Upgrades (U)</button>

@@ -1,3 +1,4 @@
+import { createXbrzFilter } from './xbrz-filter'
 import { sourceTerrainFace } from './terrain-faces'
 import { createTerrainMaterials } from './terrain-materials'
 import { paintTriangle } from './terrain-raster'
@@ -20,6 +21,7 @@ const TERRAIN_CACHE_BYTES = 64 * 1024 * 1024
 export function createRenderer(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Your browser could not create the game canvas.')
+  let xbrz: ReturnType<typeof createXbrzFilter> | null = null
   let atlas: Atlas | null = null, width = 0, height = 0, pixelRatio = 1
   // The pinned reference's ScreenPosition starts at 100%, preserving original sprite pixels.
   const camera: Camera = { x: 0, y: 0, zoom: 1 }
@@ -177,9 +179,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (width > 0 && height > 0) {
       camera.x += (rect.width - width) / 2; camera.y += (rect.height - height) / 2
     }
-    width = rect.width; height = rect.height; pixelRatio = Math.min(2, devicePixelRatio || 1)
+    width = rect.width; height = rect.height; pixelRatio = xbrz ? 1 : Math.min(2, devicePixelRatio || 1)
     canvas.width = Math.round(width * pixelRatio); canvas.height = Math.round(height * pixelRatio)
     ctx!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+  }
+  function setXbrz(enabled: boolean): boolean {
+    if (enabled === !!xbrz) return !!xbrz
+    if (enabled) {
+      try { xbrz = createXbrzFilter(canvas) }
+      catch (error) { console.warn('xBRZ unavailable:', error); return false }
+    }
+    else { xbrz?.dispose(); xbrz = null }
+    resize()
+    return !!xbrz
   }
   function home(tile: Point, elevation = 0): void {
     const v = toView(tile.x, tile.y, elevation)
@@ -284,6 +296,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       }
       else outline(session, [c], '#f2df9c', 0.25)
     }
+    // Post-process the complete map (terrain, sprites, shadows and overlays)
+    // after composition. DOM menus and the minimap stay at original resolution.
+    if (xbrz && !xbrz.draw()) setXbrz(false)
   }
 
   let marked: ReadonlySet<number> | null = null
@@ -349,7 +364,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 
   resize()
   return {
-    camera, resize, draw, home,
+    camera, resize, draw, home, setXbrz,
+    xbrzEnabled: () => !!xbrz,
     /** Canvas coordinates of a view point under the current camera. */
     screen: toScreen,
     setAssets(value: Atlas) { clearTinted(); materials?.dispose(); atlas = value; materials = createTerrainMaterials(canvas.ownerDocument, value); clearChunks() },
@@ -359,7 +375,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     terrainCacheMemory: () => ({ entries: chunks.size, bytes: terrainBytes, inputBytes: terrainInputBytes, frameBytes: terrainFrameBytes, rebuiltChunks: terrainFrameBuilds, limit: TERRAIN_CACHE_BYTES }),
     terrainFrameMemory: () => ({ bytes: terrainFrame.width * terrainFrame.height * 4, limit: 8 * 1024 * 1024 }),
     terrainMaterialMemory: () => materials?.memory() ?? { bytes: 0, limit: 2 * 1024 * 1024, entries: 0 },
-    dispose() { clearTinted(); clearChunks(); materials?.dispose(); materials = null; atlas = null; terrainSession = null },
+    dispose() { xbrz?.dispose(); xbrz = null; clearTinted(); clearChunks(); materials?.dispose(); materials = null; atlas = null; terrainSession = null },
     invalidate() { clearChunks() },
     pick(session: Session, clientX: number, clientY: number): Point | null {
       const rect = canvas.getBoundingClientRect()

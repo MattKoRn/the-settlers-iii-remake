@@ -68,6 +68,11 @@ In a single-player settlement:
 
 - **U** opens or closes the Upgrades menu, preserving the prior game speed.
 - **A** toggles economy and army autoplay. **C** toggles the friendly camera.
+- **xBRZ** in the map controls toggles real-time 2x edge-aware graphics upscaling.
+  It is enabled by default in modded single-player, remembers your preference on
+  this device, and falls back to original rendering if WebGL2 or the display size
+  is unsupported. The filter covers the complete map, not the DOM UI or minimap.
+  Vanilla play starts with the filter off. No simulation or save data changes.
 - Skirmishes are always played in the live simulation, with army AI and a smooth
   camera following friendly units, even when economy autoplay is off.
 - 50 permanent upgrades span Military (three unit classes) and Economy (four

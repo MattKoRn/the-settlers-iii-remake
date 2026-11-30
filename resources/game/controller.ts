@@ -13,6 +13,7 @@ import type { EconomicAI } from './engine'
 import { AMAZON_ENGINEERING, createSession, DEFAULT_START, economicAI, findBuildingSite, findStart, generateMap, observe, PUBLISHED_RULES, restore, ROMAN_ENGINEERING, save, SaveError, statistics, stepAI, surveyedMineForecast, worldFromOriginal } from './engine'
 import { loadOriginalMap } from './maps'
 import { createRenderer } from './renderer'
+import { XBRZ_PREFERENCE } from './xbrz-filter'
 import { scene } from './scene'
 import type { MinimapOptions } from './minimap'
 import { alertTarget, fromMinimap, minimapPixels, minimapSize, toMinimap } from './minimap'
@@ -120,7 +121,7 @@ function baseSnapshot(session: Session | null, selected: number | null, message:
 }
 
 export function snapshot(...args: Parameters<typeof baseSnapshot>) {
-  return { ...baseSnapshot(...args), progress: emptyProgress() }
+  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false }
 }
 
 /** The Goods and Settlers menus' settings: urgent orders and priorities for smiths, transport order, and occupation limits. */
@@ -279,6 +280,8 @@ export interface MountOptions {
   guest?: boolean
   /** Explicitly disable progression for vanilla play and fidelity regression checks. */
   progression?: boolean
+  /** Default presentation preference; vanilla and guest sessions retain original pixels. */
+  xbrz?: boolean
   /** An online match: the server's turns drive the simulation instead of the local clock. */
   match?: MatchLink
 }
@@ -299,6 +302,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   // Computer players act through the same command queue as the person playing.
   let computers: { ai: EconomicAI, sequence: { next: number } }[] = []
   const renderer: Renderer = createRenderer(canvas), lifetime = new AbortController()
+  if (options.xbrz) {
+    let preferred = true
+    try { preferred = device()?.getItem(XBRZ_PREFERENCE) !== 'off' } catch { /* storage may be unavailable */ }
+    if (preferred) renderer.setXbrz(true)
+  }
   // Marked soldiers and numbered groups are interface state; only the orders they produce enter the simulation.
   let troops = createTroops(() => session, me), band: { x0: number, y0: number, x1: number, y1: number } | null = null
   let thief: number | null = null
@@ -317,6 +325,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
     }
     const value = snapshot(session, selected, message, modal() ? 0 : speed, tool, sound, ready && assetsReady, troops.selected().length, me)
+    value.xbrz = renderer.xbrzEnabled()
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
     if (progress) value.progress = progress.snapshot()
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
@@ -810,12 +819,22 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         }
       }
       const placement = tool && cursor && session.context.building.has(tool) ? session.placement(me, tool, cursor.x, cursor.y) : null
+      const wasFiltered = renderer.xbrzEnabled()
       renderer.draw(session, { player: me, cursor, tool, selected, time: elapsed, reduceMotion: reduceMotion(), placement, marked: new Set(troops.selected()), band })
+      if (wasFiltered && !renderer.xbrzEnabled()) report('xBRZ is unavailable at this display size or GPU state. Original graphics restored.')
     }
   })
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    toggleXbrz() {
+      if (!ready || disposed) return
+      const requested = !renderer.xbrzEnabled(), enabled = renderer.setXbrz(requested)
+      if (requested === enabled) {
+        try { device()?.setItem(XBRZ_PREFERENCE, enabled ? 'on' : 'off') } catch { /* optional preference */ }
+      }
+      report(requested && !enabled ? 'xBRZ requires WebGL2. Original graphics retained.' : enabled ? '2x xBRZ graphics filter enabled.' : 'Original pixel graphics restored.')
+    },
     choose(kind: string | null) {
       if (!ready || !session) return
       tool = kind
