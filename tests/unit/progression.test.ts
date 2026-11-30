@@ -337,3 +337,27 @@ test('very long offline intervals preserve exact whole rewards and fractional bo
   expect(total(noExtra.offlineDrops(seconds))).toBe(whole)
   expect(total(extra.offlineDrops(seconds))).toBe(whole + 1n)
 })
+
+test('visible-tab sleep grants offline intervals once without consuming active credit', () => {
+  const store = device(), p = new Progression(store, 1000, () => 0)
+  p.activeTime(300)
+  expect(p.resumeAfterStall(1000, 59999)).toBe(false)
+  expect(p.resumeAfterStall(1000, 601000)).toBe(true)
+  expect(total(p.view.levels)).toBe(1n)
+  expect(p.snapshot().nextDropSeconds).toBe(300)
+  expect(p.view.offline?.seconds).toBe(600)
+  expect(p.resumeAfterStall(601000, 601001)).toBe(false)
+  expect(p.resumeAfterStall(1000, 601000)).toBe(true)
+  expect(total(p.view.levels)).toBe(1n)
+  const copy = new Progression(store, 601000, () => 0)
+  expect(total(copy.view.levels)).toBe(1n)
+  expect(copy.snapshot().nextDropSeconds).toBe(300)
+})
+
+test('sleep recovery does not award time already recorded by a newer save', () => {
+  const p = new Progression(device(), 1000, () => 0)
+  p.save(601000)
+  p.resumeAfterStall(1000, 601000)
+  expect(total(p.view.levels)).toBe(0n)
+  expect(p.view.offline).toBeNull()
+})

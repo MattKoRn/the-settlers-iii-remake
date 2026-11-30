@@ -210,7 +210,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
   function playerSprite(item: SceneItem, index: number): void {
     const body = frame(item.sprite, index)
-    const mask = body?.torso ? atlas!.frames.get(body.torso)?.find(mask => mask.frame === body.frame) : null
+    const mask = body?.torso ? atlas!.frames.get(body.torso)?.[body.frame] : null
     if (mask) {
       const z = camera.zoom, x = camera.x + (item.view.x + mask.offsetX) * z, y = camera.y + (item.view.y + mask.offsetY) * z
       // Avoid allocating/tinting a mask whose pixels cannot reach the screen.
@@ -342,8 +342,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx!.beginPath(); ctx!.rect(px, py, pw, ph); ctx!.clip()
       ctx!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
       // Preserve reference pixels in original mode. In enhanced mode,
-      // smooth terrain minification to reduce shimmering while zoomed out.
-      ctx!.imageSmoothingEnabled = !!xbrz && (z < 1 || z > chunkScale)
+      // smooth terrain at fractional zooms to reduce shimmering and jagged edges.
+      ctx!.imageSmoothingEnabled = !!xbrz && z !== 1
       if (ctx!.imageSmoothingEnabled) ctx!.imageSmoothingQuality = 'high'
       ctx!.drawImage(terrainFrame, 0, 0, right - left, bottom - top, camera.x + left / chunkScale * z, camera.y + top / chunkScale * z, (right - left) / chunkScale * z, (bottom - top) / chunkScale * z)
       ctx!.restore()
@@ -397,7 +397,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       case 'building': for (let i = 0; i < (atlas!.frames.get(item.sprite)?.length ?? 0); i++) sprite(item.sprite, item.view, i); break
       case 'site': if (item.phase === 'building') for (let i = 0; i < (atlas!.frames.get(item.sprite)?.length ?? 0); i++) sprite(item.sprite, item.view, i, 1, Math.max(0.08, item.reveal ?? 0)); break
       case 'shadow': {
-        const body = frame(item.sprite, posedIndex(item)), shadow = body?.shadow ? atlas!.frames.get(body.shadow)?.find(layer => layer.frame === body.frame) : null
+        const body = frame(item.sprite, posedIndex(item)), shadow = body?.shadow ? atlas!.frames.get(body.shadow)?.[body.frame] : null
         if (shadow?.width && shadow.height) ctx!.drawImage(atlas!.image, shadow.x, shadow.y, shadow.width, shadow.height, camera.x + (item.view.x + shadow.offsetX) * z, camera.y + (item.view.y + shadow.offsetY) * z, shadow.width * z, shadow.height * z)
         break
       }

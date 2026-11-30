@@ -305,7 +305,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const progress = !link && !options.guest && options.progression !== false ? new Progression(device()) : null
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
-  let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
+  let progressHeartbeat = 0, profileHidden = !!progress && document.hidden, lastFrameWall = Date.now()
   let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0, cameraPinnedUntil = 0
   let manualUntilTick = 0
   let lastPaintKey = '', lastPaintAt = 0
@@ -493,7 +493,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const result = session.state.results.find(r => r.seq === command.seq && r.player === me)
     // Economy-only AI never issues these orders, so manual combat should
     // not repeatedly interrupt the independent construction policy.
-    const militaryOnly = ['attack', 'move-soldiers', 'recruit', 'cancel-recruit', 'promote', 'cast'].includes(type) || (type === 'settings' && !!fields.settings && Object.keys(fields.settings as object).every(key => key === 'recruitAutomatic' || key === 'rank'))
+    const militaryOnly = ['attack', 'move-soldiers', 'recruit', 'cancel-recruit', 'promote', 'cast', 'thieves', 'thief'].includes(type) || (type === 'settings' && !!fields.settings && Object.keys(fields.settings as object).every(key => key === 'recruitAutomatic' || key === 'rank'))
     if (result?.ok && progress?.view.autoPlay && (progress.view.autoMilitary || !militaryOnly)) manualUntilTick = session.state.tick + session.rules.tickRate * 10
     return result?.ok ? null : result?.reason ?? 'That order was refused.'
   }
@@ -761,6 +761,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   })
   on('pointerup', event => {
     const ready_ = ready && assetsReady && !!session
+    if (pointer && ready_) holdCamera()
     if (pointer && band && ready_) {
       thief = null
       const { x0, y0, x1, y1 } = band, z = renderer.camera.zoom
@@ -866,15 +867,20 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }, { signal: lifetime.signal, capture: true })
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { if (!profileHidden) progress.save(); profileHidden = true }
-      else if (profileHidden) { profileHidden = false; progress.resume(); accumulator = 0; emit() }
+      else if (profileHidden) { profileHidden = false; lastFrameWall = Date.now(); progress.resume(lastFrameWall); accumulator = 0; emit() }
     }, { signal: lifetime.signal })
     window.addEventListener('pagehide', () => { if (!profileHidden) progress.save(); profileHidden = true }, { signal: lifetime.signal })
-    window.addEventListener('pageshow', () => { if (profileHidden && !document.hidden) { profileHidden = false; progress.resume(); accumulator = 0; emit() } }, { signal: lifetime.signal })
+    window.addEventListener('pageshow', () => { if (profileHidden && !document.hidden) { profileHidden = false; lastFrameWall = Date.now(); progress.resume(lastFrameWall); accumulator = 0; emit() } }, { signal: lifetime.signal })
   }
   // Background tabs do not keep playing music; re-entering uses the same preference.
   document.addEventListener('visibilitychange', () => { if (document.hidden) music.stop(); else if (sound && !disposed) startMusic() }, { signal: lifetime.signal })
   const resize = new ResizeObserver(() => { renderer.resize() }); resize.observe(canvas)
-  const clock = useAnimationFrame(delta => {
+  const clock = useAnimationFrame(frameDelta => {
+    const wall = Date.now()
+    const resumed = !profileHidden && !document.hidden && !!progress?.resumeAfterStall(lastFrameWall, wall)
+    lastFrameWall = wall
+    if (resumed) { accumulator = 0; progressHeartbeat = 0; emit() }
+    const delta = resumed ? 0 : frameDelta
     if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
     if (session && ready && assetsReady && speed > 0 && !modal() && !profileHidden) {
       if (progress && session.state.mission?.outcome[me] !== 'lost') progress.activeTime(Math.min(delta, 1000) / 1000)
@@ -1013,7 +1019,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       const focus = target ?? castle()
       cameraFocusId = target?.id ?? null
       cameraHoldUntil = 0; cameraPinnedUntil = target ? performance.now() + CAMERA_MANUAL_SUBJECT_MS : 0; cameraRecheck = performance.now() + 250; cameraTourAt = performance.now() + CAMERA_TOUR_MS
-      if (focus) renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
+      // Let the ordinary camera easing move to the selected subject while
+      // running. Paused and reduced-motion views must still centre immediately.
+      if (focus && (speed === 0 || reduceMotion())) renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
       drawOverview(); emit()
     },
     claimPeacefulUpgrade(batch = false) {

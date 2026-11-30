@@ -426,7 +426,24 @@ export function economicAI(player: number, options: { interval?: number, maxSite
   // Decisions derive only from the observation, never from memory, so a restored game decides the same way.
   const ai: EconomicAI = {
     player, interval, results: [], diagnosis: [],
-    decide(o) {
+    decide(observation) {
+      // Frontier expansion and ordinary construction may query the same
+      // site in one decision. Cache only within this immutable observation;
+      // nothing survives to the next tick or needs serialization.
+      const placements = new Map<string, string | null>(), harvests = new Map<string, boolean>()
+      const o: Observation = {
+        ...observation,
+        placement(type, x, y) {
+          const key = type + ':' + x + ':' + y
+          if (!placements.has(key)) placements.set(key, observation.placement(type, x, y))
+          return placements.get(key)!
+        },
+        harvestable(type, x, y) {
+          const key = type + ':' + x + ':' + y
+          if (!harvests.has(key)) harvests.set(key, observation.harvestable(type, x, y))
+          return harvests.get(key)!
+        },
+      }
       const orders: Order[] = []
       // Deadlock recovery comes first: each diagnosis gives at most one ordinary command.
       const diagnosis = diagnose(o)
@@ -464,7 +481,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const missing = ['coal', 'ironore'].some(good => !o.view.signs.some(sign => sign.good === good && sign.amount > 0))
       // A hammer a building is waiting for is not taken for a geologist: count unstaffed buildings whose worker uses one.
       const tools = new Map(o.rules.professions.map(p => [p.id, p.tool])), workers = new Map(o.rules.buildings.map(b => [b.id, b.worker]))
-      const awaited = o.view.buildings.filter(b => b.owner === o.player && !b.worker && !demolishing.has(b.id) && (b.phase !== 'active' || tools.get(workers.get(b.type) ?? '') === 'hammer')).length
+      const awaited = o.view.buildings.filter(b => b.owner === o.player && !b.suspended && !b.worker && !demolishing.has(b.id) && (b.phase !== 'active' || tools.get(workers.get(b.type) ?? '') === 'hammer')).length
       const idleCarriers = o.view.settlers.filter(s => s.owner === o.player && s.profession === 'carrier' && !s.inside && !s.cargo && !s.busy).length
       const surveyReserve = Math.ceil(o.view.population * o.settings.carrierRatio / 100)
       if (!diagnosis.some(d => d.recovery?.type === 'dismiss') && missing && own(o, 'sawmill') > 0 && o.view.buildings.some(b => b.owner === o.player && b.type === 'sawmill' && b.phase === 'active') && (geologists.length === 0 ? offered(o, 'hammer') > awaited && idleCarriers > surveyReserve : idle)) {
@@ -598,12 +615,14 @@ function resourceFrontier(o: Observation, policy: Want[]): Point | null {
       const walkable = new Set(o.rules.terrain.filter(t => t.walkable).map(t => t.id))
       const blocked = new Set(o.rules.objects.filter(object => object.blocks).map(object => object.id))
       const occupied = new Set(o.view.buildings.flatMap(b => footprint(o.rules.buildings.find(rule => rule.id === b.type)!, b).map(p => indexOf(o, p.x, p.y))))
-      const candidates: Point[] = []
+      let frontier: Point | undefined, bestDistance = Infinity
       for (let tile = 0; tile < o.width * o.height; tile++) {
         if (o.view.owner[tile] !== 0 || !o.explored(tile) || !walkable.has(o.terrain(tile) ?? '') || blocked.has(o.object(tile) ?? '') || occupied.has(tile)) continue
-        if (neighbours(o, tile).some(next => o.view.owner[next] === o.player)) candidates.push({ x: tile % o.width, y: Math.floor(tile / o.width) })
+        if (!neighbours(o, tile).some(next => o.view.owner[next] === o.player)) continue
+        const point = { x: tile % o.width, y: Math.floor(tile / o.width) }, d = distance(point, target)
+        // Row-major traversal preserves the old stable distance/y/x tie-break.
+        if (d < bestDistance) { bestDistance = d; frontier = point }
       }
-      const frontier = candidates.sort((a, b) => distance(a, target) - distance(b, target) || a.y - b.y || a.x - b.x)[0]
       if (frontier) return frontier
     }
   }

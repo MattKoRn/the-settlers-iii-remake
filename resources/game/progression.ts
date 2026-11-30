@@ -197,6 +197,15 @@ export class Progression {
     }
     this.save(now)
   }
+  /** Sleep or OS suspension may leave a visible tab without a visibility event.
+   * Attribute long frame gaps to offline time exactly once, not active time.
+   * Preserve a newer saved high-water mark and ignore clock rollback. */
+  resumeAfterStall(previous: number, now: number): boolean {
+    if (!Number.isSafeInteger(previous) || previous < 0 || !Number.isSafeInteger(now) || now - previous < 60_000) return false
+    this.save(previous)
+    this.resume(now)
+    return true
+  }
   dismiss(): void { this.view.offline = null; this.save() }
   activeTime(seconds: number): void {
     if (seconds <= 0 || !Number.isFinite(seconds)) return

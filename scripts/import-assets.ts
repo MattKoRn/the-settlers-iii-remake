@@ -389,7 +389,10 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   const sounds = await readFile(resolve(source, 'Snd/Siedler3_00.dat'))
   const soundInput = addInput(`${inputPrefix}:Snd/Siedler3_00.dat`, 'original-file', 'Snd/Siedler3_00.dat', sounds)
   const soundFiles: Record<string, string> = {}
-  for (const [name, id] of Object.entries({ build: 1, wood: 0, click: 62, birds: 69, river: 71, raid: 80 })) {
+  // Keep the pinned demo's six mandatory clips strict. Gold scans the bank
+  // with per-sample diagnostics below, so a damaged optional clip cannot
+  // abort all original graphics, maps and music conversion.
+  if (!gogPath) for (const [name, id] of Object.entries({ build: 1, wood: 0, click: 62, birds: 69, river: 71, raid: 80 })) {
     const group = sounds.readUInt32LE(0x24 + id * 4)
     if (group + 8 > sounds.length || sounds.readUInt32LE(group) < 1) throw new Error(`Missing original sound ${id}`)
     const at = sounds.readUInt32LE(group + 4), length = Math.floor(sounds.readUInt32LE(at) / 2) * 2 - 32, rate = sounds.readUInt32LE(at + 8)

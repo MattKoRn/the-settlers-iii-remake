@@ -57,5 +57,7 @@ export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, 
     if (s.id === current) previous = s
     if (current !== null && s.id > current && (!following || s.id < following.id)) following = s
   }
-  return previous && (!rotate || best !== 2) ? previous : previous ? following ?? first : first
+  // Tour equally active marching troops as well as civilian workers, but
+  // hold the current combat subject until combat ends.
+  return previous && (!rotate || (best !== 2 && best !== 3)) ? previous : previous ? following ?? first : first
 }

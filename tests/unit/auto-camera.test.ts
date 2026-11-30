@@ -71,3 +71,11 @@ test('manual next view leaves the only active unit for idle visible workers', ()
   expect(chooseCameraTarget(units, 1, 9, true, true)?.id).toBe(2)
   expect(chooseCameraTarget(units, 1, 5)?.id).toBe(2)
 })
+
+test('automatic touring rotates marching soldiers while prioritizing combat', () => {
+  const units = [subject(2, 'walking', { soldier: { ...soldier, order: 10 } }), subject(4, 'walking', { soldier: { ...soldier, order: 11 } })]
+  expect(chooseCameraTarget(units, 1, 2, true)?.id).toBe(4)
+  units.push(subject(6, 'walking', { soldier: { ...soldier, attack: 3 } }))
+  expect(chooseCameraTarget(units, 1, 4, true)?.id).toBe(6)
+  expect(chooseCameraTarget(units, 1, 6, true)?.id).toBe(6)
+})
