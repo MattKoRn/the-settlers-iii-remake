@@ -1057,10 +1057,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       try {
         if (sound) { music.stop(); await platform.call('Audio', 'stopAll', [], lifetime.signal); sound = false }
         else {
+          // Keep the official soundtrack and activity effects; no looping bird ambience.
+          sound = true
           startMusic()
-          const birds = soundVariant(originalAudio, 69, soundSerial++, 'birds.wav')
-          await platform.call('Audio', 'play', ['ambient', `/assets/settlers-original/${birds}`, { loop: true, volume: 0.12 }], lifetime.signal)
-          if (!disposed) sound = true
+          play('click')
         }
         if (!disposed) emit()
       }
