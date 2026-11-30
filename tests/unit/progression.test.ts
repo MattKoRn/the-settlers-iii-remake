@@ -281,3 +281,17 @@ test('auto-claim is opt-in, persists and respects the combat gate', () => {
   expect(copy.snapshot().banked).toBe(0)
   expect(total(copy.view.levels)).toBe(2n)
 })
+
+
+test('rival difficulty is persisted and scales deterministic upgrades without changing the standard default', () => {
+  const store = device(), p = new Progression(store, 1000)
+  p.view.difficulty = 'challenging'; p.view.levels = { 'swordsman:attack': '3000', 'work:winery': '50' }; p.save(1000)
+  const restored = new Progression(store, 1000)
+  expect(restored.view.difficulty).toBe('challenging')
+  expect(restored.snapshot().totalLevels).toBe('3050')
+  expect(restored.snapshot().cappedWorkshops).toBe(1)
+  const levels = restored.view.levels
+  expect(computerLevels(levels, 2, 2, 'standard')).toEqual(computerLevels(levels, 2, 2))
+  const easy = computerLevels(levels, 2, 2, 'relaxed'), hard = computerLevels(levels, 2, 2, 'challenging')
+  expect(BigInt(hard['swordsman:attack']!) > BigInt(easy['swordsman:attack']!)).toBe(true)
+})

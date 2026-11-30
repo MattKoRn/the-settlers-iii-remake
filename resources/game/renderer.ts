@@ -291,7 +291,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     // Assemble neighbors on one sampling grid. Screen tiles have disjoint
     // integer device-pixel clips. The sampling gutter copies actual neighboring
     // raster data without enlarging any triangle or painting across its edges.
-    const tilePixels = Math.max(1, Math.floor(256 * pixelRatio))
+    // Larger composites at normal zoom reduce repeated chunk traversal and
+    // clip operations. Keep worst-case staging allocation below its cap.
+    const tilePixels = Math.max(1, Math.floor(Math.min(384, 720 * z / chunkScale) * pixelRatio))
     const frameSize = Math.ceil(tilePixels / pixelRatio / z * chunkScale) + 6
     if (frameSize * frameSize * 4 > 8 * 1024 * 1024) throw new RangeError('Terrain staging raster exceeds its supported capacity')
     if (terrainFrame.width !== frameSize || terrainFrame.height !== frameSize) {
@@ -439,6 +441,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     /** Retained capacity and summed raster bytes drawn this frame, not RSS/GPU memory. */
     terrainCacheMemory: () => ({ entries: chunks.size, bytes: terrainBytes, inputBytes: terrainInputBytes, frameBytes: terrainFrameBytes, rebuiltChunks: terrainFrameBuilds, boundsBuilds, limit: TERRAIN_CACHE_BYTES }),
     terrainFrameMemory: () => ({ bytes: terrainFrame.width * terrainFrame.height * 4, limit: 8 * 1024 * 1024 }),
+    isolatedSpriteMemory: () => ({ bytes: isolatedBytes, limit: ISOLATED_LIMIT, entries: isolated.size }),
     terrainMaterialMemory: () => materials?.memory() ?? { bytes: 0, limit: 2 * 1024 * 1024, entries: 0 },
     dispose() { xbrz?.dispose(); xbrz = null; clearIsolated(); clearTinted(); clearChunks(); materials?.dispose(); materials = null; atlas = null; terrainSession = null },
     invalidate() { clearChunks() },

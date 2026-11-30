@@ -36,6 +36,9 @@ export const DROP_SECONDS = 600
 export const PROFILE_KEY = 'settlers-iii:permanent-upgrades:v1'
 export type Levels = Record<string, string>
 export interface OfflineReport { seconds: number, drops: Levels }
+export type RivalDifficulty = 'relaxed' | 'standard' | 'challenging'
+export const rivalDifficulty = (value: unknown): RivalDifficulty => value === 'relaxed' || value === 'challenging' ? value : 'standard'
+export const RIVAL_LEVEL_PERCENT = { relaxed: 70, standard: 100, challenging: 130 } as const
 export interface ProgressView {
   enabled: boolean
   levels: Levels
@@ -45,6 +48,9 @@ export interface ProgressView {
   autoPlay: boolean
   autoMilitary: boolean
   autoClaim: boolean
+  difficulty: RivalDifficulty
+  totalLevels: string
+  cappedWorkshops: number
   autoCamera: boolean
   cameraTour: boolean
   cameraSubject: string
@@ -56,7 +62,7 @@ export interface ProgressView {
   nextOfflineSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoMilitary: true, autoClaim: false, autoCamera: false, cameraTour: true, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoMilitary: true, autoClaim: false, difficulty: 'standard', totalLevels: '0', cappedWorkshops: 0, autoCamera: false, cameraTour: true, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -104,7 +110,7 @@ function cleanLevels(raw: unknown, cap = true): Levels {
   }
   return result
 }
-interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean, autoMilitary?: boolean, autoClaim?: boolean, cameraTour?: boolean }
+interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean, autoMilitary?: boolean, autoClaim?: boolean, cameraTour?: boolean, difficulty?: RivalDifficulty }
 type Device = Pick<Storage, 'getItem' | 'setItem'>
 
 /** A device-local profile, independent of settlement slots and rule identities. */
@@ -128,7 +134,7 @@ export class Progression {
       this.view.levels = cleanLevels(p.levels)
       this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
-      this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true; this.view.cameraTour = p.cameraTour !== false
+      this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true; this.view.cameraTour = p.cameraTour !== false; this.view.difficulty = rivalDifficulty(p.difficulty)
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
       this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, p.active) : 0
       this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isFinite(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
@@ -140,7 +146,7 @@ export class Progression {
   }
 
   snapshot(): ProgressView {
-    return { ...this.view, banked: Math.floor(this.active / DROP_SECONDS), nextDropSeconds: Math.ceil(DROP_SECONDS - this.active % DROP_SECONDS), nextOfflineSeconds: Math.ceil(DROP_SECONDS - this.offlineRemainder), levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
+    return { ...this.view, totalLevels: Object.values(this.view.levels).reduce((sum, value) => sum + BigInt(value), 0n).toString(), cappedWorkshops: UPGRADES.filter(u => u.cap !== null && level(this.view.levels, u.id) >= BigInt(u.cap)).length, banked: Math.floor(this.active / DROP_SECONDS), nextDropSeconds: Math.ceil(DROP_SECONDS - this.active % DROP_SECONDS), nextOfflineSeconds: Math.ceil(DROP_SECONDS - this.offlineRemainder), levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
   }
   save(now = Date.now()): void {
     // Reject invalid timestamps without poisoning the persisted high-water mark.
@@ -148,7 +154,7 @@ export class Progression {
     this.seen = Math.max(this.seen, now)
     if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
     try {
-      const { levels, offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour } = this.view
+      const { levels, offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour, difficulty } = this.view
       // Optimistic conflict detection: never overwrite a profile changed by another tab.
       // localStorage has no atomic compare-and-swap, so this is not a multi-tab lock.
       if (this.device.getItem(PROFILE_KEY) !== this.stored) {
@@ -156,7 +162,7 @@ export class Progression {
         this.view.error = 'Another game window changed the upgrade profile. This window is temporary; reload to use the saved profile.'
         return
       }
-      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour } satisfies Stored)
+      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour, difficulty } satisfies Stored)
       this.device.setItem(PROFILE_KEY, next)
       this.stored = next
       this.view.error = ''
@@ -272,7 +278,7 @@ export class Progression {
 }
 
 /** Computer profiles are temporary and scaled by the player's average level, with per-stat seeded variance. */
-export function computerLevels(levels: Levels, seed: number, player: number): Levels {
+export function computerLevels(levels: Levels, seed: number, player: number, difficulty: RivalDifficulty = 'standard'): Levels {
   const groups = { Military: UPGRADES.filter(u => u.tab === 'Military'), Economy: UPGRADES.filter(u => u.tab === 'Economy') }
   const totals = { Military: groups.Military.reduce((sum, u) => sum + level(levels, u.id), 0n), Economy: groups.Economy.reduce((sum, u) => sum + level(levels, u.id), 0n) }
   let state = (seed ^ Math.imul(player, 0x9e3779b9)) >>> 0
@@ -282,7 +288,8 @@ export function computerLevels(levels: Levels, seed: number, player: number): Le
     const percent = BigInt(65 + state % 71)
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
     const denominator = BigInt(groups[u.tab].length * 100)
-    const n = (totals[u.tab] * percent + BigInt(state) % denominator) / denominator
+    // Scale the same seeded stat without changing standard-profile results.
+    const n = (totals[u.tab] * percent * BigInt(RIVAL_LEVEL_PERCENT[difficulty]) + (BigInt(state) % denominator) * 100n) / (denominator * 100n)
     result[u.id] = (u.cap !== null && n > BigInt(u.cap) ? BigInt(u.cap) : n).toString()
   }
   return result

@@ -93,17 +93,19 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   const order = [humanSeat, ...slots.map((_, index) => index).filter(index => index !== humanSeat)]
   const selectedSlots = order.map(index => slots[index]!)
   // Only truly empty maps get remake starts; never substitute for unsupported scenarios.
-  const generatedStarts = input.buildings.length === 0 && input.settlers.length === 0 && input.stacks.length === 0
-  if (generatedStarts && objectives === true) throw new Error('Terrain-only maps require sandbox or conquest mode.')
+  const generatedStarts = input.buildings.length === 0 && input.settlers.length === 0 && input.stacks.every(stack => stack.amount === 0)
+  if (!generatedStarts && world.players.some(player => !player.scenario?.buildings.length)) throw new Error('An original scenario has an incomplete or unsupported starting settlement; no replacement settlement was generated.')
   const players: PlayerSetup[] = order.map((index, position) => {
     const source = world.players[index]!
     if (!generatedStarts) return { ...source, controller: position ? 'computer' : 'human' }
-    const start = findStart(profile, world.map, source.start, 10)
-    if (!start) throw new Error('An original starting seat has no suitable ground for a remake settlement.')
+    // Translated objectives must keep exact coordinates. Sandbox/conquest may
+    // move a start slightly inland, but reject starts on the map edge.
+    const start = objectives === true ? source.start : findStart(profile, world.map, source.start, 10)
+    if (!start || source.start.x < 1 || source.start.y < 1 || source.start.x >= world.map.width - 1 || source.start.y >= world.map.height - 1) throw new Error('Original player start does not fit on open land.')
     return { name: source.name, civilization: source.civilization, start, controller: position ? 'computer' : 'human',
       settlers: slots.length > 1 ? { ...DEFAULT_START.settlers, swordsman: 4, bowman: 2 } : { ...DEFAULT_START.settlers } }
   })
-  if (generatedStarts && players.some((player, i) => players.slice(0, i).some(other => Math.max(Math.abs(player.start.x - other.start.x), Math.abs(player.start.y - other.start.y)) < 30))) throw new Error('Original starting seats are too close for remake settlements.')
+  if (generatedStarts && objectives !== true && players.some((player, i) => players.slice(0, i).some(other => Math.max(Math.abs(player.start.x - other.start.x), Math.abs(player.start.y - other.start.y)) < 30))) throw new Error('Original starting seats are too close for remake settlements.')
   let mission: MissionDefinition | undefined
   if (objectives === 'conquest') mission = goldElimination(players.length)
   else if (objectives) {

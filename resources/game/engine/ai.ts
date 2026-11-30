@@ -350,6 +350,9 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
     // force enters our territory. Preserve existing nearby defensive orders.
     const responders = (ready.length >= intruders.length * 2 ? ready : movable).filter(s => {
       const current = o.soldierOrders?.get(s.id)
+      // Do not interrupt soldiers already fighting nearby, even if a new
+      // intruder has appeared. Remote assaults can still be recalled.
+      if (current?.attack && distance(s, target) <= 4) return false
       return !current || current.attack > 0 || current.order < 0 || distance({ x: current.order % o.width, y: Math.floor(current.order / o.width) }, target) > 2
     })
     groups(responders.map(s => s.id), { type: 'move-soldiers', x: target.x, y: target.y })

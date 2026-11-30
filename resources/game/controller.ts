@@ -27,8 +27,8 @@ import { createOriginalSandbox, GOLD_FACTIONS, startGoldGame } from './new-game'
 import type { GoldFaction, GoldGameSetup } from './new-game'
 import { prepareDemolition } from './demolition'
 import { militaryOrders } from './engine/ai'
-import { computerLevels, emptyProgress, formatNumber, installModifiers, Progression } from './progression'
-import type { Levels } from './progression'
+import { computerLevels, emptyProgress, formatNumber, installModifiers, Progression, rivalDifficulty } from './progression'
+import type { Levels, RivalDifficulty } from './progression'
 
 const rules = ROMAN_ENGINEERING
 export const PLAYER = 1
@@ -226,6 +226,11 @@ const RIVAL_SIZE = 128
 const RIVAL_GUARD: Record<string, number> = { swordsman: 4, bowman: 2 }
 /** The rival's declared military difficulty. */
 export const RIVAL_MILITARY = { attackAt: 8, scoutEvery: 1600, scoutParty: 3 }
+export function rivalPolicy(difficulty: RivalDifficulty) {
+  if (difficulty === 'relaxed') return { interval: 120, maxSites: 1, military: { attackAt: 12, scoutEvery: 2400, scoutParty: 2 } }
+  if (difficulty === 'challenging') return { interval: 60, maxSites: 3, military: { attackAt: 6, scoutEvery: 1200, scoutParty: 4 } }
+  return { interval: 80, maxSites: 2, military: RIVAL_MILITARY }
+}
 
 /** Two Roman settlements on a wider generated landscape; the second is the economic computer player. */
 export function rivalSession(seed: number): Session {
@@ -356,14 +361,18 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     update(value)
   }
   const overviewScratch = canvas.ownerDocument.createElement('canvas')
+  let overviewSource: { session: Session, tick: number, settings: MinimapOptions, slots: readonly number[] } | null = null
   /** Draws the overview map from the player's observation and frames the part of the land on screen. */
   const drawOverview = (): void => {
     const target = overview?.getContext('2d')
     if (!overview || !target || !session || !assetsReady) return
-    const { map } = session.state, size = minimapSize(map.width, map.height), image = new ImageData(minimapPixels(observe(session, me), minimap, playerSlots), size.width, size.height)
+    const { map } = session.state, size = minimapSize(map.width, map.height)
     const scratch = overviewScratch
-    if (scratch.width !== size.width || scratch.height !== size.height) { scratch.width = size.width; scratch.height = size.height }
-    scratch.getContext('2d')!.putImageData(image, 0, 0)
+    if (!overviewSource || overviewSource.session !== session || overviewSource.tick !== session.state.tick || overviewSource.settings !== minimap || overviewSource.slots !== playerSlots) {
+      if (scratch.width !== size.width || scratch.height !== size.height) { scratch.width = size.width; scratch.height = size.height }
+      scratch.getContext('2d')!.putImageData(new ImageData(minimapPixels(observe(session, me), minimap, playerSlots), size.width, size.height), 0, 0)
+      overviewSource = { session, tick: session.state.tick, settings: minimap, slots: playerSlots }
+    }
     const w = overview.clientWidth * 2 || size.width * 2, h = overview.clientHeight * 2 || size.height * 2
     if (overview.width !== w || overview.height !== h) { overview.width = w; overview.height = h }
     target.imageSmoothingEnabled = false
@@ -422,21 +431,22 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
-    originalBriefing = null
+    originalBriefing = null; overviewSource = null
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
     lastPaintKey = ''; lastPaintAt = 0
+    elapsed = 0
     troops = createTroops(() => session, me)
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
-    computers = next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => ({ ai: economicAI(p.id, { military: RIVAL_MILITARY }), sequence: { next: nextSeq(p.id) } }))
+    computers = next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => ({ ai: economicAI(p.id, rivalPolicy(progress?.view.difficulty ?? 'standard')), sequence: { next: nextSeq(p.id) } }))
     if (progress) {
       progress.view.battle = next.state.mission?.outcome[me] !== 'won' && next.state.players.some(p => p.id !== me && p.controller === 'computer')
       // Peaceful settlement automation should not divert scarce tools and
       // building materials into an army that has no opponent.
       ownAI = economicAI(me, progress.view.battle && progress.view.autoMilitary ? { military: RIVAL_MILITARY } : {})
       const seed = generatedSeed(next) ?? [...next.identity.content.digest].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261)
-      rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id)]))
+      rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id, progress.view.difficulty)]))
       installModifiers(next.context, {
         levels: player => player === me ? progress.view.levels : rivals.get(player) ?? {},
         kill: (player, victim) => {
@@ -905,6 +915,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    setRivalDifficulty(value: RivalDifficulty) {
+      if (!ready || !progress || !progress.view.open || progress.view.offline) return
+      // Apply at the next game adoption, not mid-battle.
+      progress.view.difficulty = rivalDifficulty(value)
+      progress.save(); emit()
+    },
     toggleAutoMilitary() {
       if (!ready || !progress || !session || modal()) return
       progress.view.autoMilitary = !progress.view.autoMilitary

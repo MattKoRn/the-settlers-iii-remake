@@ -209,5 +209,12 @@ test('terrain-only original maps can use explicit remake starting settlements', 
   expect([...session.state.buildings.values()].filter(b => b.type === 'castle')).toHaveLength(2)
   expect(session.skipped).toEqual({})
   session.dispose()
-  expect(() => createOriginalSandbox(asset, 2, true)).toThrow('Terrain-only')
+  expect(() => createOriginalSandbox(asset, 2, true)).toThrow('No decoded victory')
+})
+
+
+test('incomplete original scenarios are not silently replaced by default starts', () => {
+  const original = originalFixture()
+  const asset = { ...original, input: { ...original.input, settlers: [{ player: 2, referenceName: 'BEARER', x: 24, y: 24 }] } }
+  expect(() => createOriginalSandbox(asset, 2)).toThrow('incomplete or unsupported')
 })
