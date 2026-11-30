@@ -45,11 +45,12 @@ export interface ProgressView {
   autoPlay: boolean
   autoCamera: boolean
   battle: boolean
+  manualOverride: boolean
   banked: number
   nextDropSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, banked: 0, nextDropSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -115,7 +116,7 @@ export class Progression {
       this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
-      this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? p.active : 0
+      this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, p.active) : 0
       this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isFinite(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
       this.seen = typeof p.lastSeen === 'number' && Number.isSafeInteger(p.lastSeen) && p.lastSeen >= 0 ? p.lastSeen : now
       this.resume(now)
@@ -164,7 +165,7 @@ export class Progression {
     this.save(now)
   }
   dismiss(): void { this.view.offline = null; this.save() }
-  activeTime(seconds: number): void { if (seconds > 0 && Number.isFinite(seconds)) this.active += seconds }
+  activeTime(seconds: number): void { if (seconds > 0 && Number.isFinite(seconds)) this.active = Math.min(Number.MAX_SAFE_INTEGER, this.active + seconds) }
 
   private eligible(): Upgrade[] { return UPGRADES.filter(u => u.cap === null || level(this.view.levels, u.id) < BigInt(u.cap)) }
   private award(u: Upgrade, amount: bigint, drops: Levels): void {
@@ -176,7 +177,7 @@ export class Progression {
   }
   private roll(drops: Levels): void {
     const choices = this.eligible()
-    const item = choices[Math.floor(this.rng() * choices.length)]
+    const item = choices[Math.max(0, Math.min(choices.length - 1, Math.floor(this.rng() * choices.length)))]
     if (item) this.award(item, 1n, drops)
   }
   private announce(drops: Levels, source: string): void {
@@ -186,9 +187,11 @@ export class Progression {
   /** Each complete interval earns one banked drop, redeemed on a kill. */
   kill(): string | null {
     if (this.active < DROP_SECONDS) return null
-    this.active -= DROP_SECONDS
     const drops: Levels = {}
-    this.roll(drops); this.announce(drops, 'kill'); this.save()
+    this.roll(drops)
+    if (!Object.keys(drops).length) return null
+    this.active -= DROP_SECONDS
+    this.announce(drops, 'kill'); this.save()
     return Object.keys(drops).length ? this.view.chat.at(-1) ?? null : null
   }
   /** For long absences, batch awards without replaying millions of ticks. No elapsed-time cap. */

@@ -125,3 +125,11 @@ describe('permanent progression', () => {
     expect(duration(90061)).toBe('1 days, 1 hours, 1 minutes, 1 seconds')
   })
 })
+
+test('banked reward is not lost at the random source upper boundary', () => {
+  const profile = new Progression(device(), 1000, () => 1)
+  profile.activeTime(600)
+  expect(profile.snapshot().banked).toBe(1)
+  expect(profile.kill()).toContain('Upgrade drop')
+  expect(profile.snapshot().banked).toBe(0)
+})

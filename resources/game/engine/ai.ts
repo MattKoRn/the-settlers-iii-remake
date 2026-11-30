@@ -270,6 +270,7 @@ export interface MilitaryPolicy { attackAt: number, scoutEvery: number, scoutPar
 const ARMS: Want[] = [
   { building: 'weaponsmith', count: 1, near: holdings, when: (_o, have) => have('iron-smelter') > 0 && have('toolsmith') > 0 },
   { building: 'barracks', count: 1, near: holdings, when: (_o, have) => have('weaponsmith') > 0 },
+  { building: 'healers-hut', count: 1, near: holdings, when: (o, have) => have('barracks') > 0 && o.view.settlers.filter(s => s.owner === o.player && s.rank !== undefined && s.health !== undefined && s.health < (o.rules.professions.find(p => p.id === s.profession)?.soldier?.health[s.rank - 1] ?? 0)).length >= 2 },
 ]
 const MILITARY_STORED = ['spear', 'bow']
 
@@ -282,7 +283,7 @@ const MILITARY_STORED = ['spear', 'bow']
 export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] {
   const orders: Order[] = [], { view } = o
   const at = (p: Point): number => indexOf(o, p.x, p.y)
-  if (own(o, 'barracks') > 0 && !o.settings.recruit?.automatic) orders.push({ type: 'settings', settings: { recruitAutomatic: true } })
+  if (view.buildings.some(b => b.owner === o.player && b.type === 'barracks' && b.phase === 'active' && !b.suspended) && !o.settings.recruit?.automatic) orders.push({ type: 'settings', settings: { recruitAutomatic: true } })
   const mine = view.settlers.filter(s => s.owner === o.player && s.rank !== undefined)
   if (!mine.length) return orders
   // Leave the same last troop that an ID-ordered group command would keep.
@@ -303,10 +304,10 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
     for (let i = 0; i < ids.length; i += 500) orders.push({ ...order, soldiers: ids.slice(i, i + 500) } as Order)
   }
   if (intruders.length) {
-    const target = intruders[0]!, tile = at(target)
+    const target = intruders[0]!
     const responders = (ready.length ? ready : movable).filter(s => {
       const current = o.soldierOrders?.get(s.id)
-      return !current || current.attack > 0 || current.order !== tile
+      return !current || current.attack > 0 || current.order < 0 || distance({ x: current.order % o.width, y: Math.floor(current.order / o.width) }, target) > 2
     })
     groups(responders.map(s => s.id), { type: 'move-soldiers', x: target.x, y: target.y })
     return orders
@@ -321,7 +322,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
     // discards the soldier's path and can prevent a long march from completing.
     const already = movable.filter(s => targetIds.has(o.soldierOrders?.get(s.id)?.attack ?? 0))
     const target = targets.find(b => b.id === o.soldierOrders?.get(already[0]?.id ?? -1)?.attack) ?? targets[0]!
-    groups(movable.filter(s => !already.includes(s)).map(s => s.id), { type: 'attack', building: target.id })
+    groups(movable.filter(s => !targetIds.has(o.soldierOrders?.get(s.id)?.attack ?? 0)).map(s => s.id), { type: 'attack', building: target.id })
     return orders
   }
   // Scouting: the declared party approaches reachable explored frontier in a direction that turns with time.

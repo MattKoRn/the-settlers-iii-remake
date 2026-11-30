@@ -98,7 +98,8 @@ In a single-player settlement:
   is unsupported. The filter covers the complete map, not the DOM UI or minimap.
   Vanilla play starts with the filter off. No simulation or save data changes.
 - Skirmishes are always played in the live simulation. Your army and economy
-  use AI only while autoplay is enabled. Camera tracking is independently
+  use AI only while autoplay is enabled. Successful manual orders pause the
+  player's AI for ten simulation seconds; rivals continue normally. Camera tracking is independently
   optional; manual panning, zooming and centering suspend it for five seconds.
 - 50 permanent upgrades span Military (three unit classes) and Economy (four
   production groups). Military levels are decimal big integers with no level

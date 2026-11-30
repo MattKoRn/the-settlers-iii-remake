@@ -298,7 +298,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
   let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
-  let cameraHoldUntil = 0, cameraFocusId: number | null = null
+  let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0
+  let manualUntilTick = 0
   const holdCamera = (): void => { cameraHoldUntil = performance.now() + 5000 }
   let ownAI: EconomicAI | null = null
   let rivals = new Map<number, Levels>()
@@ -338,7 +339,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     value.goldFactions = goldFactions; value.goldMaps = goldMaps; value.goldMapError = goldMapError
     value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
-    if (progress) value.progress = progress.snapshot()
+    if (progress) { value.progress = progress.snapshot(); value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick }
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
     update(value)
   }
@@ -404,7 +405,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
-    cameraFocusId = null; cameraHoldUntil = 0
+    cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; manualUntilTick = 0
     troops = createTroops(() => session, me)
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
@@ -446,6 +447,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     // Orders take effect on the next simulation tick, even while paused.
     session.advance(1)
     const result = session.state.results.find(r => r.seq === command.seq && r.player === me)
+    if (result?.ok && progress?.view.autoPlay) manualUntilTick = session.state.tick + session.rules.tickRate * 10
     return result?.ok ? null : result?.reason ?? 'That order was refused.'
   }
   let checkpoints: Checkpoints | null = null
@@ -763,12 +765,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   }
   const toggleAutoPlay = (): void => {
     if (!progress || !ready || modal()) return
-    progress.view.autoPlay = !progress.view.autoPlay; progress.save()
+    progress.view.autoPlay = !progress.view.autoPlay; manualUntilTick = 0; progress.save()
     report(progress.view.autoPlay ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay off. You control your settlement and army.')
   }
   const toggleAutoCamera = (): void => {
     if (!progress || !ready || modal()) return
-    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; progress.save(); emit()
+    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; cameraRecheck = 0; progress.save(); emit()
   }
   if (progress) {
     document.addEventListener('keydown', event => {
@@ -806,7 +808,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         if (!computers.length && !progress?.view.autoPlay) session.advance(ticks)
         else for (let i = 0; i < ticks; i++) {
           for (const c of computers) stepAI(session, c.ai, c.sequence)
-          if (progress?.view.autoPlay && ownAI) {
+          if (progress?.view.autoPlay && ownAI && session.state.tick >= manualUntilTick) {
             const sequence = { next: seq }
             stepAI(session, ownAI, sequence); seq = sequence.next
           }
@@ -822,17 +824,32 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (session) {
       if (progress?.view.autoCamera && speed > 0 && !modal() && !profileHidden && !pointer && !tool && performance.now() >= cameraHoldUntil) {
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
-        const own = [...session.state.settlers.values()].filter(s => s.owner === me && !s.inside)
-        const soldiers = own.filter(s => s.soldier)
-        const fighting = soldiers.filter(s => s.soldier!.attack > 0 || s.soldier!.cooldown > 0)
-        const marching = soldiers.filter(s => s.soldier!.order >= 0 && !s.soldier!.treatment)
-        const candidates = fighting.length ? fighting : marching.length ? marching : soldiers.length ? soldiers : own.filter(s => s.action === 'walking' || s.action === 'working')
-        const tracked = candidates.find(s => s.id === cameraFocusId) ?? candidates[0]
-        cameraFocusId = tracked?.id ?? null
+        const now = performance.now()
+        let tracked = cameraFocusId === null ? undefined : session.state.settlers.get(cameraFocusId)
+        if (now >= cameraRecheck || (tracked && tracked.inside) || (cameraFocusId !== null && !tracked)) {
+          cameraRecheck = now + 250
+          let best = -1
+          let candidate: typeof tracked = undefined
+          for (const s of session.state.settlers.values()) {
+            if (s.owner !== me || s.inside) continue
+            const soldier = s.soldier
+            const rank = soldier?.treatment ? 0 : soldier && (soldier.attack > 0 || soldier.cooldown > 0) ? 4 : soldier && soldier.order >= 0 ? 3 : soldier ? 2 : s.action === 'walking' || s.action === 'working' ? 1 : 0
+            if (rank > 0 && (rank > best || (rank === best && s.id === cameraFocusId))) { best = rank; candidate = s }
+          }
+          tracked = candidate
+          cameraFocusId = tracked?.id ?? null
+        }
         const focus = tracked ?? castle()
         if (focus) {
           const { x, y } = renderer.camera
-          renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
+          const { map } = session.state
+          const elevation = map.elevation[focus.y * map.width + focus.x]!
+          // Follow in-between tile motion rather than snapping at each tile.
+          if (tracked?.action === 'walking' && tracked.next >= 0 && tracked.next < map.width * map.height && tracked.stepTicks > 0) {
+            const t = Math.max(0, Math.min(1, tracked.step / tracked.stepTicks)), nx = tracked.next % map.width, ny = Math.floor(tracked.next / map.width)
+            renderer.home({ x: focus.x + (nx - focus.x) * t, y: focus.y + (ny - focus.y) * t }, elevation + (map.elevation[tracked.next]! - elevation) * t)
+          }
+          else renderer.home(focus, elevation)
           const blend = reduceMotion() ? 1 : 1 - Math.exp(-Math.min(delta, 100) / 450)
           renderer.camera.x = x + (renderer.camera.x - x) * blend
           renderer.camera.y = y + (renderer.camera.y - y) * blend
