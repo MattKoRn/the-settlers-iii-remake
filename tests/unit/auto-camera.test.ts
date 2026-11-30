@@ -34,3 +34,11 @@ test('explicit camera cycling can change battle subjects without automatic comba
   expect(chooseCameraTarget(soldiers, 1, 2, true)?.id).toBe(2)
   expect(chooseCameraTarget(soldiers, 1, 2, true, true)?.id).toBe(4)
 })
+
+
+test('manual next view can leave a single combat subject for an active civilian', () => {
+  const units = [subject(2, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(4, 'working'), subject(3, 'walking', { owner: 2 })]
+  expect(chooseCameraTarget(units, 1, 2, true)?.id).toBe(2)
+  expect(chooseCameraTarget(units, 1, 2, true, true)?.id).toBe(4)
+  expect(chooseCameraTarget(units, 1, 4, true, true)?.id).toBe(2)
+})

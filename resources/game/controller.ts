@@ -15,7 +15,7 @@ import { loadGoldMapCatalog, loadOriginalMap, originalMapFaction } from './maps'
 import type { GoldMapEntry } from './maps'
 import { createRenderer } from './renderer'
 import { XBRZ_PREFERENCE } from './xbrz-filter'
-import { chooseCameraTarget, CAMERA_TOUR_MS } from './auto-camera'
+import { chooseCameraTarget, CAMERA_TOUR_MS, CAMERA_MANUAL_SUBJECT_MS } from './auto-camera'
 import { scene } from './scene'
 import type { MinimapOptions } from './minimap'
 import { alertTarget, fromMinimap, minimapPixels, minimapSize, toMinimap } from './minimap'
@@ -304,10 +304,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
   let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
-  let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0
+  let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0, cameraPinnedUntil = 0
   let manualUntilTick = 0
   let lastPaintKey = '', lastPaintAt = 0
-  const holdCamera = (): void => { const now = performance.now(); cameraHoldUntil = now + 5000; cameraTourAt = cameraHoldUntil + CAMERA_TOUR_MS }
+  const holdCamera = (): void => { const now = performance.now(); cameraPinnedUntil = 0; cameraHoldUntil = now + 5000; cameraTourAt = cameraHoldUntil + CAMERA_TOUR_MS }
   let ownAI: EconomicAI | null = null
   let rivals = new Map<number, Levels>()
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
@@ -432,7 +432,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
     originalBriefing = null; overviewSource = null
-    cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; manualUntilTick = 0
+    cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; cameraPinnedUntil = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
     lastPaintKey = ''; lastPaintAt = 0
     elapsed = 0
@@ -805,7 +805,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   }
   const toggleAutoCamera = (): void => {
     if (!progress || !ready || modal()) return
-    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; cameraRecheck = 0; cameraTourAt = 0; progress.save(); emit()
+    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; cameraRecheck = 0; cameraTourAt = 0; cameraPinnedUntil = 0; progress.save(); emit()
   }
   if (progress) {
     document.addEventListener('keydown', event => {
@@ -873,7 +873,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
         const now = performance.now()
         let tracked = cameraFocusId === null ? undefined : session.state.settlers.get(cameraFocusId)
-        if (now >= cameraRecheck || (tracked && (tracked.inside || tracked.action === 'inside' || tracked.soldier?.treatment || tracked.owner !== me)) || (cameraFocusId !== null && !tracked)) {
+        const invalid = cameraFocusId !== null && (!tracked || tracked.inside || tracked.action === 'inside' || tracked.soldier?.treatment || tracked.owner !== me)
+        if (invalid) cameraPinnedUntil = 0
+        if (invalid || (now >= cameraRecheck && now >= cameraPinnedUntil)) {
           cameraRecheck = now + 250
           const rotate = progress.view.cameraTour && cameraTourAt > 0 && now >= cameraTourAt && !reduceMotion()
           tracked = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, rotate)
@@ -953,7 +955,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       const target = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, true, true)
       const focus = target ?? castle()
       cameraFocusId = target?.id ?? null
-      cameraHoldUntil = 0; cameraRecheck = performance.now() + 250; cameraTourAt = performance.now() + CAMERA_TOUR_MS
+      cameraHoldUntil = 0; cameraPinnedUntil = target ? performance.now() + CAMERA_MANUAL_SUBJECT_MS : 0; cameraRecheck = performance.now() + 250; cameraTourAt = performance.now() + CAMERA_TOUR_MS
       if (focus) renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
       drawOverview(); emit()
     },

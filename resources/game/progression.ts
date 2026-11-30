@@ -132,7 +132,7 @@ export class Progression {
       const p = JSON.parse(raw) as Partial<Stored>
       if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Invalid permanent profile')
       this.view.levels = cleanLevels(p.levels)
-      this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
+      this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100).map(line => line.slice(0, 512)) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
       this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true; this.view.cameraTour = p.cameraTour !== false; this.view.difficulty = rivalDifficulty(p.difficulty)
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
@@ -220,7 +220,7 @@ export class Progression {
   }
   private announce(drops: Levels, source: string): void {
     for (const u of UPGRADES) if (drops[u.id]) this.view.chat.push('[Upgrade drop · ' + source + '] ' + u.sub + ' / ' + u.name + ' +' + formatNumber(drops[u.id]) + ' → Lv ' + formatNumber(this.view.levels[u.id]))
-    this.view.chat = this.view.chat.slice(-100)
+    this.view.chat = this.view.chat.slice(-100).map(line => line.slice(0, 512))
   }
   /** Each complete interval earns one banked drop, redeemed on a kill. */
   kill(): string | null { return this.redeem('kill') }

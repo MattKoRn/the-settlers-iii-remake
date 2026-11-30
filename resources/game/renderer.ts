@@ -180,7 +180,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (reveal < 1) {
       // Construction stages rise from the ground as material is built in.
       const visible = Math.max(1, Math.round(f.height * reveal))
-      ctx!.drawImage(atlas.image, f.x, f.y + f.height - visible, f.width, visible, x, y + (f.height - visible) * z, f.width * z, visible * z)
+      const source = xbrz && z >= 1.5 ? isolatedFrame(f) : null
+      const smooth = ctx!.imageSmoothingEnabled
+      if (source) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'medium' }
+      ctx!.drawImage(source ?? atlas.image, source ? 0 : f.x, (source ? 0 : f.y) + f.height - visible, f.width, visible, x, y + (f.height - visible) * z, f.width * z, visible * z)
+      ctx!.imageSmoothingEnabled = smooth
     }
     else {
       const source = xbrz && z >= 1.5 ? isolatedFrame(f) : null
