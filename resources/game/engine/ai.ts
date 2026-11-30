@@ -353,6 +353,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
       // Do not interrupt soldiers already fighting nearby, even if a new
       // intruder has appeared. Remote assaults can still be recalled.
       if (current?.attack && distance(s, target) <= 4) return false
+      if (current?.order === -2 && !current.attack && distance(s, target) <= 2) return false
       return !current || current.attack > 0 || current.order < 0 || distance({ x: current.order % o.width, y: Math.floor(current.order / o.width) }, target) > 2
     })
     groups(responders.map(s => s.id), { type: 'move-soldiers', x: target.x, y: target.y })
@@ -433,8 +434,9 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
         if (!target || (distance(p, direction) - distance(target, direction) || distance(p, candidate) - distance(target, candidate) || p.tile - target.tile) < 0) target = p
       }
       if (target) {
-        const escort = party.filter(s => region.has(at(s)))
-        const soldiers = [candidate.id, ...escort.filter(s => s.id !== candidate.id).map(s => s.id)].slice(0, party.length)
+        // Select reachable escorts even if earlier IDs are on another island.
+        const escort = available.filter(s => s.id !== candidate.id && region.has(at(s))).slice(0, party.length - 1)
+        const soldiers = [candidate.id, ...escort.map(s => s.id)]
         orders.push({ type: 'move-soldiers', soldiers, x: target.x, y: target.y }); break
       }
       checked.push(region)
@@ -537,7 +539,13 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const capacity = recoveryCapacity(o)
       const stoneRule = o.rules.buildings.find(b => b.id === 'stonecutter')!
       const stoneWant = POLICY.find(w => w.building === 'stonecutter')!
-      const stoneBudget = (stoneRule.cost.stone ?? 0) + o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active' && !demolishing.has(b.id)).reduce((n, b) => n + (o.rules.buildings.find(rule => rule.id === b.type)?.cost.stone ?? 0), 0)
+      const deliveredStone = new Map<number, number>()
+      for (const st of o.view.stacks) if (st.owner === o.player && st.role === 'construction' && st.good === 'stone')
+        deliveredStone.set(st.building, (deliveredStone.get(st.building) ?? 0) + st.amount)
+      const stoneBudget = (stoneRule.cost.stone ?? 0) + o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active' && !b.suspended && !demolishing.has(b.id)).reduce((n, b) => {
+        const cost = o.rules.buildings.find(rule => rule.id === b.type)?.cost.stone ?? 0
+        return n + Math.max(0, Math.min(cost, b.workRemaining) - (deliveredStone.get(b.id) ?? 0))
+      }, 0)
       // Keep the quarry's real budget even before granite is discovered.
       // Free piles can still be committed to existing sites, so conservatively
       // include those costs before promising stone to optional construction.

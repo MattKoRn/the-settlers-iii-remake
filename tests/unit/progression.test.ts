@@ -361,3 +361,14 @@ test('sleep recovery does not award time already recorded by a newer save', () =
   expect(total(p.view.levels)).toBe(0n)
   expect(p.view.offline).toBeNull()
 })
+
+test('offline report fractions survive repeated visible sleeps and reloads', () => {
+  const store = device(), a = new Progression(store, 1000, () => 0)
+  expect(a.resumeAfterStall(1000, 61001)).toBe(true)
+  expect(a.view.offline?.seconds).toBe(60)
+  const b = new Progression(store, 121999, () => 0)
+  expect(b.view.offline?.seconds).toBe(120)
+  b.resume(122000)
+  expect(b.view.offline?.seconds).toBe(121)
+  expect(total(b.view.levels)).toBe(0n)
+})

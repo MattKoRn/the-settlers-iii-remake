@@ -305,7 +305,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const progress = !link && !options.guest && options.progression !== false ? new Progression(device()) : null
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
-  let progressHeartbeat = 0, profileHidden = !!progress && document.hidden, lastFrameWall = Date.now()
+  let progressHeartbeat = 0, profileHidden = !!progress && document.hidden, lastFrameWall = Date.now(), skipFrameDelta = false
   let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0, cameraPinnedUntil = 0
   let manualUntilTick = 0
   let lastPaintKey = '', lastPaintAt = 0
@@ -865,12 +865,20 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (key === 'a') toggleAutoPlay()
       if (key === 'c') toggleAutoCamera()
     }, { signal: lifetime.signal, capture: true })
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { if (!profileHidden) progress.save(); profileHidden = true }
-      else if (profileHidden) { profileHidden = false; lastFrameWall = Date.now(); progress.resume(lastFrameWall); accumulator = 0; emit() }
-    }, { signal: lifetime.signal })
-    window.addEventListener('pagehide', () => { if (!profileHidden) progress.save(); profileHidden = true }, { signal: lifetime.signal })
-    window.addEventListener('pageshow', () => { if (profileHidden && !document.hidden) { profileHidden = false; lastFrameWall = Date.now(); progress.resume(lastFrameWall); accumulator = 0; emit() } }, { signal: lifetime.signal })
+    const hideProfile = (): void => {
+      if (profileHidden) return
+      const now = Date.now()
+      if (!progress.resumeAfterStall(lastFrameWall, now)) progress.save(now)
+      profileHidden = true
+    }
+    const showProfile = (): void => {
+      if (!profileHidden || document.hidden) return
+      profileHidden = false; lastFrameWall = Date.now(); skipFrameDelta = true
+      progress.resume(lastFrameWall); accumulator = 0; progressHeartbeat = 0; emit()
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hideProfile(); else showProfile() }, { signal: lifetime.signal })
+    window.addEventListener('pagehide', hideProfile, { signal: lifetime.signal })
+    window.addEventListener('pageshow', showProfile, { signal: lifetime.signal })
   }
   // Background tabs do not keep playing music; re-entering uses the same preference.
   document.addEventListener('visibilitychange', () => { if (document.hidden) music.stop(); else if (sound && !disposed) startMusic() }, { signal: lifetime.signal })
@@ -880,7 +888,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const resumed = !profileHidden && !document.hidden && !!progress?.resumeAfterStall(lastFrameWall, wall)
     lastFrameWall = wall
     if (resumed) { accumulator = 0; progressHeartbeat = 0; emit() }
-    const delta = resumed || !Number.isFinite(frameDelta) || frameDelta < 0 ? 0 : Math.min(frameDelta, 1000)
+    const delta = resumed || skipFrameDelta || !Number.isFinite(frameDelta) || frameDelta < 0 ? 0 : Math.min(frameDelta, 1000)
+    skipFrameDelta = false
     if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
     if (session && ready && assetsReady && speed > 0 && !modal() && !profileHidden) {
       if (progress && session.state.mission?.outcome[me] !== 'lost') progress.activeTime(delta / 1000)

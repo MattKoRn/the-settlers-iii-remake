@@ -31,9 +31,10 @@ export function indexAtlasFrames(sprites: readonly AtlasFrame[], width: number, 
     if (isPlayerSprite(frame.key) && reference === undefined) throw new Error(`Original ${layer}-layer metadata is missing`)
     if (reference !== undefined && reference !== null) {
       if (typeof reference !== 'string' || reference !== `${layer}:${frame.key}`) throw new Error(`Invalid original ${layer} reference`)
-      if (!frames.get(reference)?.some(mask => mask.frame === frame.frame && !mask.torso && !mask.shadow)) throw new Error(`Original ${layer} layer is missing`)
+      const mask = frames.get(reference)?.[frame.frame]
+      if (!mask || mask.torso || mask.shadow) throw new Error(`Original ${layer} layer is missing`)
     }
-    if (frame.key.startsWith(`${layer}:`) && !frames.get(frame.key.slice(layer.length + 1))?.some(body => body.frame === frame.frame && body[layer] === frame.key)) throw new Error(`Original ${layer} layer has no matching body`)
+    if (frame.key.startsWith(`${layer}:`) && frames.get(frame.key.slice(layer.length + 1))?.[frame.frame]?.[layer] !== frame.key) throw new Error(`Original ${layer} layer has no matching body`)
   }
   return frames
 }

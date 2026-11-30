@@ -59,6 +59,7 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
       }
       if (!object || !viewer.explored[t]) continue
       const rule = rules.objects[object - 1]!, view = toView(x, y, perceivedHeight(map, viewer, t))
+      if (options.visiblePoint && !options.visiblePoint(view)) continue
       const age = perceivedAge(map, viewer, t, state.tick), growth = rule.grows ? Math.min(0.999, age / rule.grows.ticks) : 1
       const base = { view, depth: y, tile: t, entity: t, owner: 0 }
       const variety = (((x * 73856093) ^ (y * 19349663)) >>> 0) % 7

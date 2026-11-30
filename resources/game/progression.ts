@@ -184,16 +184,16 @@ export class Progression {
       this.offlineRemainder = Number(accrued % interval) / 1000
       const drops = this.offlineDrops(complete)
       // Brief tab switches should not block play with an empty modal.
-      const unreported = (Math.round(this.unreportedSeconds * 1000) + Math.round(seconds * 1000)) / 1000
-      if (this.view.offline || unreported >= 60 || Object.keys(drops).length) {
+      const unreported = BigInt(now - this.seen) + BigInt(Math.round(this.unreportedSeconds * 1000))
+      if (this.view.offline || unreported >= 60_000n || Object.keys(drops).length) {
         const pending = this.view.offline ?? { seconds: 0, drops: {} }
         for (const [id, n] of Object.entries(drops)) pending.drops[id] = (level(pending.drops, id) + BigInt(n)).toString()
-        pending.seconds = Math.min(Number.MAX_SAFE_INTEGER, pending.seconds + Math.floor(unreported))
-        this.unreportedSeconds = unreported % 1
+        pending.seconds = Math.min(Number.MAX_SAFE_INTEGER, pending.seconds + Number(unreported / 1000n))
+        this.unreportedSeconds = Number(unreported % 1000n) / 1000
         this.view.offline = pending
         this.view.open = false
       }
-      else this.unreportedSeconds = unreported
+      else this.unreportedSeconds = Number(unreported) / 1000
     }
     this.save(now)
   }

@@ -86,3 +86,10 @@ test('a soldier marching toward a distant attack target does not monopolize live
   expect(chooseCameraTarget([march, fight], 1, 2)?.id).toBe(4)
   expect(chooseCameraTarget([march], 1, null)?.id).toBe(2)
 })
+
+test('a quiet settlement tour can rotate idle guards without stealing battle focus', () => {
+  const guards = [subject(2, 'idle', { soldier }), subject(5, 'idle', { soldier })]
+  expect(chooseCameraTarget(guards, 1, 2, true)?.id).toBe(5)
+  expect(chooseCameraTarget(guards, 1, 5, true)?.id).toBe(2)
+  expect(chooseCameraTarget(guards, 1, 2)?.id).toBe(2)
+})
