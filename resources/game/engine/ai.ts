@@ -52,7 +52,7 @@ export function observe(session: Session, player: number): Observation {
     view, player, width: map.width, height: map.height, explored, settings: structuredClone(session.state.players[player - 1]!.settings), rules,
     terrain: t => (explored(t) ? rules.terrain[perceivedTerrain(map, viewer, t)]!.id : null),
     elevation: t => (explored(t) ? perceivedHeight(map, viewer, t) : null),
-    object: t => (explored(t) && perceivedObject(map, viewer, t) ? rules.objects[perceivedObject(map, viewer, t) - 1]!.id : null),
+    object: t => { const object = explored(t) ? perceivedObject(map, viewer, t) : 0; return object ? rules.objects[object - 1]!.id : null },
     placement: (type, x, y) => session.placement(player, type, x, y),
     harvestable: (type, x, y) => harvestableSite(session.context, player, type, x, y, explored, knownSurface()),
     soldierOrders: new Map([...session.state.settlers.values()].filter(s => s.owner === player && s.soldier).map(s => [s.id, { attack: s.soldier!.attack, order: s.soldier!.order, treatment: !!s.soldier!.treatment }])),
@@ -68,21 +68,27 @@ interface Want { building: string, count: number, near: (o: Observation) => Poin
 
 const own = (o: Observation, type: string): number => o.view.buildings.filter(b => b.owner === o.player && b.type === type).length
 const home = (o: Observation): Point[] => {
-  const b = o.view.buildings.find(b => b.owner === o.player && (b.type === 'castle' || b.type === 'small-tower'))
+  const b = o.view.buildings.find(b => b.owner === o.player && (b.type === 'castle' || b.type === 'small-tower')) ?? o.view.buildings.find(b => b.owner === o.player && b.type === 'large-tower') ?? o.view.buildings.find(b => b.owner === o.player)
   return b ? [{ x: b.x, y: b.y }] : []
 }
 /** Every owned military building, castle first: large buildings search for room around each. */
-const holdings = (o: Observation): Point[] => o.view.buildings.filter(b => b.owner === o.player && (b.type === 'castle' || b.type === 'small-tower')).map(b => ({ x: b.x, y: b.y }))
+const holdings = (o: Observation): Point[] => { const sites = o.view.buildings.filter(b => b.owner === o.player && ['castle', 'small-tower', 'large-tower'].includes(b.type)).map(b => ({ x: b.x, y: b.y })); return sites.length ? sites : home(o) }
 /** Known matching tiles, nearest the worker or settlement first. Neutral land is opt-in. */
 function find(o: Observation, test: (t: number) => boolean, limit = 6, options: { near?: Point, neutral?: boolean, preferOwned?: boolean } = {}): Point[] {
   const center = options.near ?? home(o)[0]
   if (!center) return []
   const found: Point[] = []
-  for (let t = 0; t < o.width * o.height; t++) {
-    if (o.explored(t) && (o.view.owner[t] === o.player || (options.neutral && o.view.owner[t] === 0)) && test(t)) found.push({ x: t % o.width, y: Math.floor(t / o.width) })
-  }
   const ownership = (p: Point): number => Number(o.view.owner[indexOf(o, p.x, p.y)] !== o.player)
-  return found.sort((a, b) => (options.preferOwned ? ownership(a) - ownership(b) : 0) || distance(a, center) - distance(b, center) || a.y - b.y || a.x - b.x).slice(0, limit)
+  const compare = (a: Point, b: Point): number => (options.preferOwned ? ownership(a) - ownership(b) : 0) || distance(a, center) - distance(b, center) || a.y - b.y || a.x - b.x
+  // The frequent single-nearest queries need no candidate array or sort.
+  let nearest: Point | undefined
+  for (let t = 0; t < o.width * o.height; t++) {
+    if (!o.explored(t) || (o.view.owner[t] !== o.player && !(options.neutral && o.view.owner[t] === 0)) || !test(t)) continue
+    const point = { x: t % o.width, y: Math.floor(t / o.width) }
+    if (limit === 1) { if (!nearest || compare(point, nearest) < 0) nearest = point }
+    else found.push(point)
+  }
+  return limit === 1 ? nearest ? [nearest] : [] : found.sort(compare).slice(0, limit)
 }
 const signs = (o: Observation, good: string): Point[] => o.view.signs.filter(s => s.good === good && s.amount > 0 && o.view.owner[s.tile] === o.player).map(s => ({ x: s.tile % o.width, y: Math.floor(s.tile / o.width) }))
 
@@ -529,7 +535,8 @@ function resourceFrontier(o: Observation, policy: Want[]): Point | null {
       .map(sign => ({ x: sign.tile % o.width, y: Math.floor(sign.tile / o.width) }))
       .sort((a, b) => distance(a, center) - distance(b, center) || a.y - b.y || a.x - b.x)
       : find(o, visible!(o), o.width * o.height, { neutral: true })
-    for (const target of known) {
+    const target = known[0]
+    if (target) {
       const walkable = new Set(o.rules.terrain.filter(t => t.walkable).map(t => t.id))
       const blocked = new Set(o.rules.objects.filter(object => object.blocks).map(object => object.id))
       const occupied = new Set(o.view.buildings.flatMap(b => footprint(o.rules.buildings.find(rule => rule.id === b.type)!, b).map(p => indexOf(o, p.x, p.y))))
@@ -545,6 +552,12 @@ function resourceFrontier(o: Observation, policy: Want[]): Point | null {
   return null
 }
 
+// Exact old row-major ring order, prepared once rather than scanning every
+// interior square for each resource anchor on each decision.
+const SITE_OFFSETS: Point[] = []
+for (let r = 0; r <= 14; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+  if (Math.max(Math.abs(dx), Math.abs(dy)) === r) SITE_OFFSETS.push({ x: dx, y: dy })
+
 function placeNear(o: Observation, type: string, anchors: Point[]): Point | null {
   // Nearby resource anchors share most candidate tiles. Keep their first
   // occurrence so the same pure placement check runs once per search.
@@ -557,26 +570,19 @@ function placeNear(o: Observation, type: string, anchors: Point[]): Point | null
   const need = mine ? null : NEEDS[type]?.(o)
   const radius = workflow && 'radius' in workflow ? workflow.radius : 0
   const workingReach = workflow?.kind === 'extract' && !workflow.food ? radius * 3 : radius
-  const shiftedResources = need && workingReach > radius ? find(o, need, o.width * o.height, { neutral: true }) : null
-  const serves = (x: number, y: number): boolean => (!need || !radius || (shiftedResources ? shiftedResources.some(p => distance(p, { x, y }) <= workingReach) : area(o, { x, y }, radius).some(need)))
+  const shifted = !!need && workingReach > radius
+  const serves = (x: number, y: number): boolean => (!need || !radius || area(o, { x, y }, workingReach).some(t => (!shifted || (o.explored(t) && (o.view.owner[t] === o.player || o.view.owner[t] === 0))) && need(t)))
     && (!forecast || forecast({ x, y }))
     && (workflow?.kind !== 'harvest' || o.harvestable(type, x, y))
   for (const anchor of anchors) {
-    for (let r = 0; r <= 14; r++) {
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue
-          const x = anchor.x + dx, y = anchor.y + dy
-          if (x < 0 || y < 0 || x >= o.width || y >= o.height) continue
-          const tile = indexOf(o, x, y)
-          if (!o.explored(tile) || checked.has(tile)) continue
-          checked.add(tile)
-          // Ground requirements are a necessary public precondition. Mines
-          // need not ask the full footprint validator about every grass tile.
-          if (building?.ground && !building.ground.includes(o.terrain(tile) ?? '')) continue
-          if (!o.placement(type, x, y) && serves(x, y)) return { x, y }
-        }
-      }
+    for (const offset of SITE_OFFSETS) {
+      const x = anchor.x + offset.x, y = anchor.y + offset.y
+      if (x < 0 || y < 0 || x >= o.width || y >= o.height) continue
+      const tile = indexOf(o, x, y)
+      if (!o.explored(tile) || checked.has(tile)) continue
+      checked.add(tile)
+      if (building?.ground && !building.ground.includes(o.terrain(tile) ?? '')) continue
+      if (!o.placement(type, x, y) && serves(x, y)) return { x, y }
     }
   }
   if (!anchors.length) return null

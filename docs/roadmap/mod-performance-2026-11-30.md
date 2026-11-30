@@ -1,0 +1,5 @@
+# Mod performance and responsiveness
+
+Engineering changes, not executed measurements: cache terrain chunk bounds per simulation tick; reuse the minimap canvas and resize only on dimension changes; update large minimaps once per second; reject off-screen entity poses using a conservative atlas-wide margin before sorting; bound local simulation work per animation frame (8 ms soft budget, a single tick can exceed it). No network turns are changed. AI uses a linear single-nearest search, reuses row-major site offsets and checks local working areas rather than scanning all resources for each candidate. Large towers and other owned buildings can anchor imported AI settlements. Upgrade bonus computations cache by exact raw level and are refreshed on mutation.
+
+Benchmark: `bun scripts/benchmark-game.ts 2000 128` (asset-free, 4 Roman players), reports wall time, p95 and max tick latency, population, audit and checksum. Compare the same workload and machine across revisions; no FPS or speedup claim without a run. Real browser profiling and original Gold assets remain required.

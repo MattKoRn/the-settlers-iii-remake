@@ -22,9 +22,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Your browser could not create the game canvas.')
   let xbrz: ReturnType<typeof createXbrzFilter> | null = null
+  let spriteMargin = 64
   let atlas: Atlas | null = null, width = 0, height = 0, pixelRatio = 1
   // The pinned reference's ScreenPosition starts at 100%, preserving original sprite pixels.
   const camera: Camera = { x: 0, y: 0, zoom: 1 }
+  const boundsCache = new Map<string, ReturnType<typeof chunkBounds>>()
+  let boundsSignature = '', boundsBuilds = 0
   const chunks = new Map<string, { canvas: HTMLCanvasElement, left: number, top: number, signature: string, inputs: Uint8Array }>()
   let terrainBytes = 0, terrainInputBytes = 0, terrainFrameBytes = 0, terrainFrameBuilds = 0, terrainSession: Session | null = null, terrainPlayer = 0, chunkScale = 2
   function retireChunk(key: string): void {
@@ -36,7 +39,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   const terrainFrame = canvas.ownerDocument.createElement('canvas')
   terrainFrame.width = terrainFrame.height = 0
   const terrainContext = terrainFrame.getContext('2d')!
-  const clearChunks = (): void => { for (const key of chunks.keys()) retireChunk(key); terrainFrame.width = terrainFrame.height = 0 }
+  const clearChunks = (): void => { for (const key of chunks.keys()) retireChunk(key); boundsCache.clear(); boundsSignature = ''; terrainFrame.width = terrainFrame.height = 0 }
   function reserveTerrain(bytes: number): void {
     while (chunks.size && terrainBytes + bytes > TERRAIN_CACHE_BYTES) retireChunk(chunks.keys().next().value!)
   }
@@ -204,7 +207,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     marked?: ReadonlySet<number>, band?: { x0: number, y0: number, x1: number, y1: number } | null
   }
   function draw(session: Session, options: DrawOptions): void {
-    terrainFrameBytes = 0; terrainFrameBuilds = 0
+    terrainFrameBytes = 0; terrainFrameBuilds = 0; boundsBuilds = 0
     ctx!.fillStyle = '#0d1714'; ctx!.fillRect(0, 0, width, height)
     if (!atlas) return
     const { state, rules } = session, { map } = state, viewer = state.players.find(p => p.id === options.player)!
@@ -215,6 +218,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx!.imageSmoothingEnabled = camera.zoom < 1
     // Terrain chunks are rebuilt when terrain, territory or sight changes.
     const signature = `${state.navigation}:${Math.floor(state.tick / rules.visibility.interval)}`
+    const geometrySignature = `${state.navigation}:${state.tick}`
+    if (boundsSignature !== geometrySignature) { boundsCache.clear(); boundsSignature = geometrySignature }
     const z = camera.zoom
     const visible: { key: string, bounds: ReturnType<typeof chunkBounds> }[] = []
     for (let cy = 0; cy * CHUNK < map.height - 1; cy++) {
@@ -223,9 +228,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         const right = Math.min(map.width - 1, cx * CHUNK + CHUNK) * 16 - cy * CHUNK * 8 + 16
         const sx0 = camera.x + left * z, sx1 = camera.x + right * z, sy1 = camera.y + (Math.min(map.height - 1, cy * CHUNK + CHUNK) * 9 + 16) * z, sy0 = camera.y + (cy * CHUNK * 9 - 520) * z
         if (sx1 < 0 || sx0 > width || sy1 < 0 || sy0 > height) continue
-        const bounds = chunkBounds(session, options.player, cx, cy)
+        const key = `${cx}:${cy}`
+        let bounds = boundsCache.get(key)
+        if (!bounds) { bounds = chunkBounds(session, options.player, cx, cy); boundsCache.set(key, bounds); boundsBuilds++ }
         if (camera.y + bounds.bottom * z < 0 || camera.y + bounds.realTop * z > height) continue
-        visible.push({ key: `${cx}:${cy}`, bounds })
+        visible.push({ key, bounds })
       }
     }
     // Assemble neighbors on one sampling grid. Screen tiles have disjoint
@@ -271,7 +278,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     // Visible tile range for entity culling.
     const yMin = Math.max(0, Math.floor((-camera.y / z) / 9) - 2), yMax = Math.min(map.height - 1, Math.ceil(((height - camera.y) / z + 520) / 9) + 2)
     const columns = (y: number): [number, number] => [Math.floor(((-camera.x) / z + y * 8) / 16) - 2, Math.ceil(((width - camera.x) / z + y * 8) / 16) + 2]
-    const items = scene(session, { player: options.player, rows: [yMin, yMax], columns, reduceMotion: options.reduceMotion })
+    const visiblePoint = (p: Point): boolean => p.x * z + camera.x >= -spriteMargin * z && p.x * z + camera.x <= width + spriteMargin * z && p.y * z + camera.y >= -spriteMargin * z && p.y * z + camera.y <= height + spriteMargin * z
+    const items = scene(session, { player: options.player, rows: [yMin, yMax], columns, reduceMotion: options.reduceMotion, visiblePoint })
     for (const b of state.buildings.values()) {
       if (options.selected !== b.id && b.phase !== 'leveling') continue
       const rule = rules.buildings.find(r => r.id === b.type)!, selected = options.selected === b.id
@@ -368,11 +376,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     xbrzEnabled: () => !!xbrz,
     /** Canvas coordinates of a view point under the current camera. */
     screen: toScreen,
-    setAssets(value: Atlas) { clearTinted(); materials?.dispose(); atlas = value; materials = createTerrainMaterials(canvas.ownerDocument, value); clearChunks() },
+    setAssets(value: Atlas) { clearTinted(); materials?.dispose(); atlas = value; spriteMargin = 64; for (const frames of value.frames.values()) for (const f of frames) spriteMargin = Math.max(spriteMargin, Math.abs(f.offsetX), Math.abs(f.offsetY), Math.abs(f.offsetX + f.width), Math.abs(f.offsetY + f.height)); materials = createTerrainMaterials(canvas.ownerDocument, value); clearChunks() },
     setPlayerSlots(slots: readonly number[]) { playerSlots = slots; clearChunks() },
     tintedFrameCount: () => tinted.size,
     /** Retained capacity and summed raster bytes drawn this frame, not RSS/GPU memory. */
-    terrainCacheMemory: () => ({ entries: chunks.size, bytes: terrainBytes, inputBytes: terrainInputBytes, frameBytes: terrainFrameBytes, rebuiltChunks: terrainFrameBuilds, limit: TERRAIN_CACHE_BYTES }),
+    terrainCacheMemory: () => ({ entries: chunks.size, bytes: terrainBytes, inputBytes: terrainInputBytes, frameBytes: terrainFrameBytes, rebuiltChunks: terrainFrameBuilds, boundsBuilds, limit: TERRAIN_CACHE_BYTES }),
     terrainFrameMemory: () => ({ bytes: terrainFrame.width * terrainFrame.height * 4, limit: 8 * 1024 * 1024 }),
     terrainMaterialMemory: () => materials?.memory() ?? { bytes: 0, limit: 2 * 1024 * 1024, entries: 0 },
     dispose() { xbrz?.dispose(); xbrz = null; clearTinted(); clearChunks(); materials?.dispose(); materials = null; atlas = null; terrainSession = null },

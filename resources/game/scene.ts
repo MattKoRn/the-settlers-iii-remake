@@ -32,7 +32,7 @@ export interface SceneItem {
   /** Where an arrow flies from and to, in view coordinates. */
   from?: Point, to?: Point
 }
-export interface SceneOptions { player: number, rows?: [number, number], columns?: (y: number) => [number, number], reduceMotion?: boolean }
+export interface SceneOptions { player: number, rows?: [number, number], columns?: (y: number) => [number, number], reduceMotion?: boolean, visiblePoint?: (point: Point) => boolean }
 
 /**
  * Original settler sequences hold twelve frames per direction in the order south-west, west,
@@ -82,6 +82,7 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
     const slot = piles.get(st.tile) ?? 0
     piles.set(st.tile, slot + 1)
     const base = toView(x, y, 'elevation' in st ? st.elevation : map.elevation[st.tile]!), view = { x: base.x + (slot ? 10 + ((slot - 1) % 3) * 9 : 0), y: base.y + (slot ? Math.floor((slot - 1) / 3) * 6 - 2 : 0) }
+    if (options.visiblePoint && !options.visiblePoint(view)) continue
     items.push({ kind: 'pile', sprite: `stack:${st.good}`, frame: Math.min(8, st.amount) - 1, view, depth: Math.floor(st.tile / map.width), tile: st.tile, entity: st.id, owner: st.owner, good: st.good, amount: st.amount })
   }
   const civilization = (owner: number): string => state.players[owner - 1]?.civilization ?? 'roman'
@@ -91,6 +92,7 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
     if (!remembered && b.owner !== options.player && !rule.footprint.some(([dx, dy]) => seen((b.y + dy) * map.width + b.x + dx))) continue
     if (b.y < yMin - 10 || b.y > yMax + 10) continue
     const view = toView(b.x, b.y, remembered ? b.elevation : map.elevation[b.y * map.width + b.x]!)
+    if (options.visiblePoint && !options.visiblePoint(view)) continue
     const total = Object.values(rule.cost).reduce((a, n) => a + n, 0) || 1
     const suspended = !remembered && b.owner === options.player && b.suspended
     if (b.phase === 'active') items.push({ kind: 'building', sprite: buildingArt('building', civilization(b.owner), b.type), frame: 0, view, depth: b.y, tile: b.y * map.width + b.x, entity: b.id, owner: b.owner, phase: b.phase, suspended })
@@ -108,6 +110,7 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
       const to = toView(s.next % map.width, Math.floor(s.next / map.width), map.elevation[s.next]!)
       view = { x: view.x + (to.x - view.x) * step, y: view.y + (to.y - view.y) * step }
     }
+    if (options.visiblePoint && !options.visiblePoint(view)) continue
     let frame = spriteDirection(s.dir) * 12 + (walking && !options.reduceMotion ? 1 + Math.floor(step * 11) % 11 : 0)
     // Soldiers wear their rank's original sequence; health is shown as a share of the rank's maximum.
     const soldier = s.soldier ? rules.professions.find(p => p.id === s.profession)?.soldier : undefined
@@ -131,11 +134,13 @@ export function scene(session: Session, options: SceneOptions): SceneItem[] {
     const from = at(p.from), to = at(p.to), share = Math.min(1, Math.max(0, (state.tick - p.fired) / Math.max(1, p.arrives - p.fired)))
     const image = arrowImage({ x: p.from % map.width, y: Math.floor(p.from / map.width) }, { x: p.to % map.width, y: Math.floor(p.to / map.width) }, share)
     const view = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share - arrowLift(share) }
+    if (options.visiblePoint && !options.visiblePoint(view)) continue
     const body: SceneItem = { kind: 'arrow', ...image, view, depth: Math.floor(p.from / map.width) + (Math.floor(p.to / map.width) - Math.floor(p.from / map.width)) * share, tile: p.from, entity: p.id, owner: p.owner, from, to }
     items.push({ kind: 'shadow', ...image, view, depth: body.depth - SHADOW_ROW_OFFSET, tile: p.from, entity: p.id, owner: p.owner }, body)
   }
   for (const sign of [...viewer.signs.filter(sign => sign.until > state.tick && (!viewer.memory || seen(sign.tile))), ...(viewer.memory?.signs ?? [])]) {
     const x = sign.tile % map.width, y = Math.floor(sign.tile / map.width), view = toView(x, y, 'elevation' in sign ? sign.elevation : map.elevation[sign.tile]!)
+    if (options.visiblePoint && !options.visiblePoint(view)) continue
     items.push({ kind: 'sign', ...surveyMarker(sign.good ?? undefined, sign.amount), view, depth: y, tile: sign.tile, entity: sign.tile, owner: options.player, ...(sign.good ? { good: sign.good } : {}), amount: sign.amount })
   }
   return items.sort((a, b) => a.depth - b.depth || a.tile - b.tile || Number(a.kind === 'settler') - Number(b.kind === 'settler') || a.entity - b.entity)

@@ -183,7 +183,8 @@ export class Progression {
   }
   private roll(drops: Levels): void {
     const choices = this.eligible()
-    const item = choices[Math.max(0, Math.min(choices.length - 1, Math.floor(this.rng() * choices.length)))]
+    const sample = this.rng()
+    const item = choices[Math.max(0, Math.min(choices.length - 1, Math.floor((Number.isFinite(sample) ? sample : 0) * choices.length)))]
     if (item) this.award(item, 1n, drops)
   }
   private announce(drops: Levels, source: string): void {
@@ -248,10 +249,18 @@ const modifiers = new WeakMap<Context, Modifiers>()
 export function installModifiers(ctx: Context, value: Modifiers): void { modifiers.set(ctx, value) }
 const EMPTY: Levels = {}
 // Convert only enough significant digits to compute a bounded engine multiplier; stored levels stay exact.
+const bonusCache = new WeakMap<Levels, Map<string, { raw: string, value: number }>>()
 function bonus(levels: Levels, key: string): number {
-  const digits = (levels[key] ?? '0').replace(/^0+/, '') || '0'
-  if (digits.length < 15) return Math.log1p(Number(digits) * 0.12)
-  return Math.log(Number(digits.slice(0, 15)) * 0.12) + (digits.length - 15) * Math.LN10
+  const raw = levels[key]
+  if (!raw || raw === '0') return 0
+  let cache = bonusCache.get(levels)
+  if (!cache) { cache = new Map(); bonusCache.set(levels, cache) }
+  const previous = cache.get(key)
+  if (previous?.raw === raw) return previous.value
+  const digits = raw.replace(/^0+/, '') || '0'
+  const value = digits.length < 15 ? Math.log1p(Number(digits) * 0.12) : Math.log(Number(digits.slice(0, 15)) * 0.12) + (digits.length - 15) * Math.LN10
+  cache.set(key, { raw, value })
+  return value
 }
 export function combatDamage(ctx: Context, attacker: Settler, target: Settler, base: number, home: boolean): number {
   const mod = modifiers.get(ctx)

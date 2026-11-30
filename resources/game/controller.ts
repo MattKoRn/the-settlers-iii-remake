@@ -343,15 +343,17 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
     update(value)
   }
+  const overviewScratch = canvas.ownerDocument.createElement('canvas')
   /** Draws the overview map from the player's observation and frames the part of the land on screen. */
   const drawOverview = (): void => {
     const target = overview?.getContext('2d')
     if (!overview || !target || !session || !assetsReady) return
     const { map } = session.state, size = minimapSize(map.width, map.height), image = new ImageData(minimapPixels(observe(session, me), minimap, playerSlots), size.width, size.height)
-    const scratch = document.createElement('canvas')
-    scratch.width = size.width; scratch.height = size.height
+    const scratch = overviewScratch
+    if (scratch.width !== size.width || scratch.height !== size.height) { scratch.width = size.width; scratch.height = size.height }
     scratch.getContext('2d')!.putImageData(image, 0, 0)
-    overview.width = overview.clientWidth * 2 || size.width * 2; overview.height = overview.clientHeight * 2 || size.height * 2
+    const w = overview.clientWidth * 2 || size.width * 2, h = overview.clientHeight * 2 || size.height * 2
+    if (overview.width !== w || overview.height !== h) { overview.width = w; overview.height = h }
     target.imageSmoothingEnabled = false
     target.drawImage(scratch, 0, 0, overview.width, overview.height)
     // The white frame is the playing area currently on screen.
@@ -390,8 +392,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const own = [...session.state.buildings.values()].filter(b => b.owner === me)
     const b = own.find(b => b.type === 'castle') ?? own[0]
     if (b) return { x: b.x, y: b.y }
-    const s = [...session.state.settlers.values()].find(s => s.owner === me)
-    return s ? { x: s.x, y: s.y } : null
+    for (const s of session.state.settlers.values()) if (s.owner === me) return { x: s.x, y: s.y }
+    return null
   }
   const center = (): void => { const c = castle(); if (c && session) renderer.home(c, session.state.map.elevation[c.y * session.state.map.width + c.x]) }
   const syncPlayerColors = (next: Session): void => {
@@ -805,23 +807,26 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       const ticks = Math.floor(accumulator)
       if (link) { runMatch(ticks); accumulator = turns.length || running ? accumulator - ticks : 0 }
       else if (ticks > 0) {
-        if (!computers.length && !progress?.view.autoPlay) session.advance(ticks)
-        else for (let i = 0; i < ticks; i++) {
+        // Yield to rendering/input between complete ticks on slow devices.
+        // Never skip an engine tick; excess wall-clock debt is bounded above.
+        const deadline = performance.now() + 8
+        let completed = 0
+        do {
           for (const c of computers) stepAI(session, c.ai, c.sequence)
           if (progress?.view.autoPlay && ownAI && session.state.tick >= manualUntilTick) {
             const sequence = { next: seq }
             stepAI(session, ownAI, sequence); seq = sequence.next
           }
-          session.advance(1)
-        }
-        accumulator -= ticks
+          session.advance(1); completed++
+        } while (completed < ticks && performance.now() < deadline)
+        accumulator -= completed
       }
       if (sinceUpdate >= 250) { sinceUpdate = 0; emit() }
       sinceMinimap += delta
-      if (sinceMinimap >= 500) { sinceMinimap = 0; drawOverview() }
+      if (sinceMinimap >= (session.state.map.width * session.state.map.height > 65536 ? 1000 : 500)) { sinceMinimap = 0; drawOverview() }
       if (sinceSave >= 30000) { sinceSave = 0; void persist() }
     }
-    if (session) {
+    if (session && !profileHidden) {
       if (progress?.view.autoCamera && speed > 0 && !modal() && !profileHidden && !pointer && !tool && performance.now() >= cameraHoldUntil) {
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
         const now = performance.now()

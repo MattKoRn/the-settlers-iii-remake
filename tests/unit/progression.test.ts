@@ -148,3 +148,14 @@ test('brief offline periods accumulate in the next report across reloads', () =>
   expect(fourth.view.offline?.seconds).toBe(600)
   expect(total(fourth.view.levels)).toBe(1n)
 })
+
+test('cached combat bonuses immediately reflect a changed upgrade', () => {
+  const ctx = {} as Context, a = { owner: 1, profession: 'swordsman' } as Settler, d = { owner: 2, profession: 'pikeman' } as Settler
+  const levels: Record<string, string> = { 'swordsman:attack': '1' }
+  installModifiers(ctx, { levels: player => player === 1 ? levels : {}, kill: () => {} })
+  expect(combatDamage(ctx, a, d, 100, true)).toBe(112)
+  levels['swordsman:attack'] = '2'
+  expect(combatDamage(ctx, a, d, 100, true)).toBe(124)
+  delete levels['swordsman:attack']
+  expect(combatDamage(ctx, a, d, 100, true)).toBe(100)
+})
