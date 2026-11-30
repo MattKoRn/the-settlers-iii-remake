@@ -826,7 +826,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
         const now = performance.now()
         let tracked = cameraFocusId === null ? undefined : session.state.settlers.get(cameraFocusId)
-        if (now >= cameraRecheck || (tracked && tracked.inside) || (cameraFocusId !== null && !tracked)) {
+        if (now >= cameraRecheck || (tracked && (tracked.inside || tracked.owner !== me)) || (cameraFocusId !== null && !tracked)) {
           cameraRecheck = now + 250
           let best = -1
           let candidate: typeof tracked = undefined

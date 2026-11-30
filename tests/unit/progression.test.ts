@@ -133,3 +133,18 @@ test('banked reward is not lost at the random source upper boundary', () => {
   expect(profile.kill()).toContain('Upgrade drop')
   expect(profile.snapshot().banked).toBe(0)
 })
+
+test('brief offline periods accumulate in the next report across reloads', () => {
+  const store = device()
+  new Progression(store, 1000, () => 0)
+  const first = new Progression(store, 30500, () => 0)
+  expect(first.view.offline).toBeNull()
+  const second = new Progression(store, 60000, () => 0)
+  expect(second.view.offline).toBeNull()
+  const third = new Progression(store, 61000, () => 0)
+  expect(third.view.offline?.seconds).toBe(60)
+  expect(total(third.view.levels)).toBe(0n)
+  const fourth = new Progression(store, 601000, () => 0)
+  expect(fourth.view.offline?.seconds).toBe(600)
+  expect(total(fourth.view.levels)).toBe(1n)
+})

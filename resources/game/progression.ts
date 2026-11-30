@@ -95,7 +95,7 @@ function cleanLevels(raw: unknown, cap = true): Levels {
   }
   return result
 }
-interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean }
+interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean }
 type Device = Pick<Storage, 'getItem' | 'setItem'>
 
 /** A device-local profile, independent of settlement slots and rule identities. */
@@ -104,6 +104,7 @@ export class Progression {
   private seen: number
   private active = 0
   private offlineRemainder = 0
+  private unreportedSeconds = 0
   private stored: string | null = null
   constructor(private device: Device | null, now = Date.now(), private rng: () => number = Math.random) {
     this.seen = now
@@ -118,6 +119,7 @@ export class Progression {
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
       this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, p.active) : 0
       this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isFinite(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
+      this.unreportedSeconds = typeof p.unreportedSeconds === 'number' && Number.isFinite(p.unreportedSeconds) && p.unreportedSeconds >= 0 && p.unreportedSeconds < 60 ? p.unreportedSeconds : 0
       this.seen = typeof p.lastSeen === 'number' && Number.isSafeInteger(p.lastSeen) && p.lastSeen >= 0 ? p.lastSeen : now
       this.resume(now)
     }
@@ -139,7 +141,7 @@ export class Progression {
         this.view.error = 'Another game window changed the upgrade profile. This window is temporary; reload to use the saved profile.'
         return
       }
-      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, pending: offline, chat, autoPlay, autoCamera } satisfies Stored)
+      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera } satisfies Stored)
       this.device.setItem(PROFILE_KEY, next)
       this.stored = next
       this.view.error = ''
@@ -149,18 +151,22 @@ export class Progression {
   resume(now = Date.now()): void {
     const seconds = Math.max(0, (now - this.seen) / 1000)
     if (seconds > 0) {
-      const accrued = seconds + this.offlineRemainder
+      // Work in milliseconds to avoid floating-point drift across fractional tab switches.
+      const accrued = (Math.round(seconds * 1000) + Math.round(this.offlineRemainder * 1000)) / 1000
       const complete = Math.floor(accrued / DROP_SECONDS) * DROP_SECONDS
       this.offlineRemainder = accrued - complete
       const drops = this.offlineDrops(complete)
       // Brief tab switches should not block play with an empty modal.
-      if (this.view.offline || seconds >= 60 || Object.keys(drops).length) {
+      const unreported = (Math.round(this.unreportedSeconds * 1000) + Math.round(seconds * 1000)) / 1000
+      if (this.view.offline || unreported >= 60 || Object.keys(drops).length) {
         const pending = this.view.offline ?? { seconds: 0, drops: {} }
         for (const [id, n] of Object.entries(drops)) pending.drops[id] = (level(pending.drops, id) + BigInt(n)).toString()
-        pending.seconds += Math.floor(seconds)
+        pending.seconds = Math.min(Number.MAX_SAFE_INTEGER, pending.seconds + Math.floor(unreported))
+        this.unreportedSeconds = unreported % 1
         this.view.offline = pending
         this.view.open = false
       }
+      else this.unreportedSeconds = unreported
     }
     this.save(now)
   }

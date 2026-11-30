@@ -108,7 +108,8 @@ In a single-player settlement:
 - Each ten minutes of active wall-clock play banks an upgrade drop, redeemed
   one at a time on kills. Earned time carries across kills and restarts. Offline
   time earns one upgrade per complete ten minutes and carries incomplete
-  intervals across visits, with an explicitly dismissible report. Offline
+  intervals across visits, with an explicitly dismissible report. Brief absences
+  accumulate toward the next report, including across reloads. Offline
   progress awards upgrade levels, not simulated resources, battles, or goods.
 - The local upgrade profile is separate from world checkpoints. It survives
   new settlements and logs each online drop and grouped offline awards in the
