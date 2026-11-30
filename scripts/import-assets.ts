@@ -447,13 +447,13 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   // The demo's Roman tutorial map, decoded once so the browser can build an engine world from it.
   // Original codes are kept; resources/game/engine/original.ts maps them with reference-remake evidence.
 
-  const layer = (values: ArrayLike<number>): string => Buffer.from(Uint8Array.from(values)).toString('base64')
+  const layer = (values: Uint8Array): string => Buffer.from(values.buffer, values.byteOffset, values.byteLength).toString('base64')
   await mkdir(resolve(output, 'maps'), { recursive: true })
   await Bun.write(resolve(output, 'maps/t1.json'), JSON.stringify({
     version: 1, source: { path: 'Map/TUTORIAL/T1.MAP', sha256: provenanceInputs.get(tutorialInput)!.sha256, version: tutorial.format.version }, size: tutorial.area.size,
     layers: { elevation: layer(tutorial.area.elevation), landscape: layer(tutorial.area.landscape), objects: layer(tutorial.area.objects), resourceType: layer(tutorial.area.resourceType), resourceAmount: layer(tutorial.area.resourceAmount) },
     players: tutorial.players, settlers: tutorial.settlers, buildings: tutorial.buildings, stacks: tutorial.stacks,
-    ...(gogPath ? { originalMission: { info: tutorial.info, teams: tutorial.teams, victory: tutorial.victory, questText: tutorial.questText, questTip: tutorial.questTip, owner: layer(tutorial.area.owner), accessibility: layer(tutorial.area.accessibility) } } : {}),
+    ...(gogPath ? { originalMission: { info: tutorial.info, teams: tutorial.teams, victory: tutorial.victory, questText: tutorial.questText, questTip: tutorial.questTip, owner: layer(tutorial.area.owner), accessibility: layer(tutorial.area.accessibility), parts: tutorial.parts, diagnostics: tutorial.diagnostics } } : {}),
   }))
   addOutput('maps/t1.json', ['tutorials'], [tutorialInput], [`${tutorialInput}:decoded-parts=${tutorial.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${tutorial.diagnostics.length}`])
   console.log(`Converted the original tutorial map: ${tutorial.area.size}x${tutorial.area.size}, ${tutorial.players.length} players, ${tutorial.diagnostics.length} decoder diagnostics.`)
@@ -492,7 +492,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
         version: 1, source: { path, sha256: digest, version: decoded.format.version }, size: decoded.area.size,
         layers: { elevation: layer(decoded.area.elevation), landscape: layer(decoded.area.landscape), objects: layer(decoded.area.objects), resourceType: layer(decoded.area.resourceType), resourceAmount: layer(decoded.area.resourceAmount) },
         players: decoded.players, settlers: decoded.settlers, buildings: decoded.buildings, stacks: decoded.stacks,
-        originalMission: { info: decoded.info, teams: decoded.teams, victory: decoded.victory, questText: decoded.questText, questTip: decoded.questTip, owner: layer(decoded.area.owner), accessibility: layer(decoded.area.accessibility) },
+        originalMission: { info: decoded.info, teams: decoded.teams, victory: decoded.victory, questText: decoded.questText, questTip: decoded.questTip, owner: layer(decoded.area.owner), accessibility: layer(decoded.area.accessibility), parts: decoded.parts, diagnostics: decoded.diagnostics },
       }))
       const category: ContentCategory = /^Map\/TUTORIAL\//i.test(path) ? 'tutorials' : decoded.info.singlePlayer ? 'mission-runtime-data' : 'skirmish-maps'
       addOutput(target, [category], [input], [`${input}:decoded-parts=${decoded.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${decoded.diagnostics.length}; terrain, starting entities and unexecuted original mission records`])

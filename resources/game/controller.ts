@@ -880,10 +880,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const resumed = !profileHidden && !document.hidden && !!progress?.resumeAfterStall(lastFrameWall, wall)
     lastFrameWall = wall
     if (resumed) { accumulator = 0; progressHeartbeat = 0; emit() }
-    const delta = resumed ? 0 : frameDelta
+    const delta = resumed || !Number.isFinite(frameDelta) || frameDelta < 0 ? 0 : Math.min(frameDelta, 1000)
     if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
     if (session && ready && assetsReady && speed > 0 && !modal() && !profileHidden) {
-      if (progress && session.state.mission?.outcome[me] !== 'lost') progress.activeTime(Math.min(delta, 1000) / 1000)
+      if (progress && session.state.mission?.outcome[me] !== 'lost') progress.activeTime(delta / 1000)
       // Fixed simulation ticks make the economy independent of the display refresh rate.
       sinceUpdate += delta; sinceSave += delta
       accumulator = Math.min(accumulator + delta / 1000 * speed * session.rules.tickRate, session.rules.tickRate * 2)

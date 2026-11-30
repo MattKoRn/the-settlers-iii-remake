@@ -192,7 +192,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const visible = Math.max(1, Math.round(f.height * reveal))
       const source = smoothSprites(z) ? isolatedFrame(f) : null
       const smooth = ctx!.imageSmoothingEnabled
-      if (source) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium' }
+      if (source) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'high' }
       ctx!.drawImage(source ?? atlas.image, source ? 0 : f.x, (source ? 0 : f.y) + f.height - visible, f.width, visible, x, y + (f.height - visible) * z, f.width * z, visible * z)
       ctx!.imageSmoothingEnabled = smooth
     }
@@ -200,7 +200,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const source = smoothSprites(z) ? isolatedFrame(f) : null
       if (source) {
         const smooth = ctx!.imageSmoothingEnabled
-        ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium'
+        ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'high'
         ctx!.drawImage(source, x, y, f.width * z, f.height * z)
         ctx!.imageSmoothingEnabled = smooth
       }
@@ -217,7 +217,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const source = x + mask.width * z > 0 && y + mask.height * z > 0 && x < width && y < height ? clothing(mask, playerSlots[item.owner - 1]!) : null
       if (source) {
         const smooth = ctx!.imageSmoothingEnabled
-        if (smoothSprites(z)) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = z < 1 ? 'high' : 'medium' }
+        if (smoothSprites(z)) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'high' }
         ctx!.drawImage(source, x, y, mask.width * z, mask.height * z)
         ctx!.imageSmoothingEnabled = smooth
       }
@@ -357,7 +357,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const items = scene(session, { player: options.player, rows: [yMin, yMax], columns, reduceMotion: options.reduceMotion, visiblePoint })
     for (const b of state.buildings.values()) {
       if (options.selected !== b.id && b.phase !== 'leveling') continue
-      const rule = rules.buildings.find(r => r.id === b.type)!, selected = options.selected === b.id
+      const rule = session.context.building.get(b.type)!, selected = options.selected === b.id
+      if (!selected && !visiblePoint(toView(b.x, b.y, perceivedHeight(map, viewer, b.y * map.width + b.x)))) continue
       if (b.owner !== options.player && !rule.footprint.some(([dx, dy]) => viewer.visible[(b.y + dy) * map.width + b.x + dx])) continue
       outline(session, rule.footprint.map(([dx, dy]) => ({ x: b.x + dx, y: b.y + dy })), selected ? '#f3dd94' : '#d9c48a', selected ? 0.28 : 0.16)
       if (selected && b.owner === options.player && 'radius' in rule.workflow) ring(session, options.tool === `work-area:${b.id}` && options.cursor ? options.cursor : b.workArea, rule.workflow.radius)

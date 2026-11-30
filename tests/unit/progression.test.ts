@@ -347,7 +347,7 @@ test('visible-tab sleep grants offline intervals once without consuming active c
   expect(p.snapshot().nextDropSeconds).toBe(300)
   expect(p.view.offline?.seconds).toBe(600)
   expect(p.resumeAfterStall(601000, 601001)).toBe(false)
-  expect(p.resumeAfterStall(1000, 601000)).toBe(true)
+  expect(p.resumeAfterStall(1000, 601000)).toBe(false)
   expect(total(p.view.levels)).toBe(1n)
   const copy = new Progression(store, 601000, () => 0)
   expect(total(copy.view.levels)).toBe(1n)

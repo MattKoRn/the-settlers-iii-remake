@@ -201,8 +201,8 @@ export class Progression {
    * Attribute long frame gaps to offline time exactly once, not active time.
    * Preserve a newer saved high-water mark and ignore clock rollback. */
   resumeAfterStall(previous: number, now: number): boolean {
-    if (!Number.isSafeInteger(previous) || previous < 0 || !Number.isSafeInteger(now) || now - previous < 60_000) return false
-    this.save(previous)
+    if (!Number.isSafeInteger(previous) || previous < 0 || !Number.isSafeInteger(now) || now - previous < 60_000 || now <= this.seen) return false
+    this.seen = Math.max(this.seen, previous)
     this.resume(now)
     return true
   }

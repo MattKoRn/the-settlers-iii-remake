@@ -14,7 +14,7 @@ test('camera tours active workers in stable ID order, ignoring foreign and hidde
 })
 
 test('camera cuts to combat but holds the same battle subject and ignores patients', () => {
-  const subjects = [subject(1, 'working'), subject(5, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(6, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(2, 'walking', { soldier: { ...soldier, attack: 3, treatment: 1 } })]
+  const subjects = [subject(1, 'working'), subject(5, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1 } }), subject(6, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1 } }), subject(2, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1, treatment: 1 } })]
   expect(chooseCameraTarget(subjects, 1, 1)?.id).toBe(5)
   expect(chooseCameraTarget(subjects, 1, 6, true)?.id).toBe(6)
   expect(chooseCameraTarget([subjects[0]!, subjects[3]!], 1, 6)?.id).toBe(1)
@@ -30,14 +30,14 @@ test('brief idle moments retain a worker until a new active subject appears', ()
 
 
 test('explicit camera cycling can change battle subjects without automatic combat cuts', () => {
-  const soldiers = [subject(2, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(4, 'walking', { soldier: { ...soldier, attack: 3 } })]
+  const soldiers = [subject(2, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1 } }), subject(4, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1 } })]
   expect(chooseCameraTarget(soldiers, 1, 2, true)?.id).toBe(2)
   expect(chooseCameraTarget(soldiers, 1, 2, true, true)?.id).toBe(4)
 })
 
 
 test('manual next view can leave a single combat subject for an active civilian', () => {
-  const units = [subject(2, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(4, 'working'), subject(3, 'walking', { owner: 2 })]
+  const units = [subject(2, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1 } }), subject(4, 'working'), subject(3, 'walking', { owner: 2 })]
   expect(chooseCameraTarget(units, 1, 2, true)?.id).toBe(2)
   expect(chooseCameraTarget(units, 1, 2, true, true)?.id).toBe(4)
   expect(chooseCameraTarget(units, 1, 4, true, true)?.id).toBe(2)
@@ -75,7 +75,14 @@ test('manual next view leaves the only active unit for idle visible workers', ()
 test('automatic touring rotates marching soldiers while prioritizing combat', () => {
   const units = [subject(2, 'walking', { soldier: { ...soldier, order: 10 } }), subject(4, 'walking', { soldier: { ...soldier, order: 11 } })]
   expect(chooseCameraTarget(units, 1, 2, true)?.id).toBe(4)
-  units.push(subject(6, 'walking', { soldier: { ...soldier, attack: 3 } }))
+  units.push(subject(6, 'walking', { soldier: { ...soldier, attack: 3, cooldown: 1 } }))
   expect(chooseCameraTarget(units, 1, 4, true)?.id).toBe(6)
   expect(chooseCameraTarget(units, 1, 6, true)?.id).toBe(6)
+})
+
+test('a soldier marching toward a distant attack target does not monopolize live combat focus', () => {
+  const march = subject(2, 'walking', { soldier: { ...soldier, attack: 7 } })
+  const fight = subject(4, 'working', { soldier: { ...soldier, cooldown: 2 } })
+  expect(chooseCameraTarget([march, fight], 1, 2)?.id).toBe(4)
+  expect(chooseCameraTarget([march], 1, null)?.id).toBe(2)
 })

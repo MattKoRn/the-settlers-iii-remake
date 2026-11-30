@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { audit, checksum, restore, save, createSession, describeMap, diagnose, economicAI, findStart, generateMap, observe, PUBLISHED_RULES, stepAI } from '../../resources/game/engine'
 import { anchors, landscape, order, place, rules } from '../fixtures/engine'
 import { RIVAL_MILITARY } from '../../resources/game/controller'
+import { militaryOrders } from '../../resources/game/engine/ai'
 
 type Placed = { type: string, x: number, y: number }
 const carriers = (n: number) => Array.from({ length: n }, (_, i) => ({ profession: 'carrier', x: 36 + (i % 8), y: 47 + Math.floor(i / 8) }))
@@ -499,4 +500,21 @@ test('automatic recovery does not demolish a suspended building for bootstrap ma
   building.suspended = true
   expect(diagnose(observed).some(d => d.recovery?.type === 'demolish' && d.recovery.building === house.id)).toBe(false)
   expect(economicAI(1).decide(observed).some(o => o.type === 'demolish' && o.building === house.id)).toBe(false)
+})
+
+test('a staffed healer receives one reachable wounded soldier without sending him into an assault', () => {
+  const s = computer([])
+  const o = observe(s, 1)
+  const rule = o.rules.buildings.find(b => b.id === 'healers-hut')!
+  const soldierRule = o.rules.professions.find(p => p.id === 'swordsman')!.soldier!
+  const castle = o.view.buildings[0]!
+  const hut = { ...castle, id: 9999, type: 'healers-hut', x: 40, y: 40, worker: 1, garrison: undefined }
+  const x = hut.x + rule.heal!.spot[0], y = hut.y + rule.heal!.spot[1], tile = y * o.width + x
+  o.view.owner[tile] = 1; o.view.explored[tile] = 1
+  o.view.buildings.push(hut)
+  o.view.settlers.push({ ...o.view.settlers[0]!, id: 9998, profession: 'swordsman', rank: 1, health: Math.floor(soldierRule.health[0]! / 2), x: x - 3, y, action: 'idle', inside: 0 })
+  o.reachable = () => new Set([tile])
+  const orders = militaryOrders(o, { attackAt: 1, scoutEvery: 100 })
+  expect(orders).toContainEqual({ type: 'move-soldiers', soldiers: [9998], x, y, mode: 'forced' })
+  expect(orders.filter(order => order.type === 'move-soldiers')).toHaveLength(1)
 })

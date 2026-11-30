@@ -13,8 +13,8 @@ export function cameraBlend(delta: number, distance: number, reduced: boolean): 
 function rank(s: Settler, player: number): number {
   if (s.owner !== player || s.inside || s.action === 'inside' || s.soldier?.treatment) return 0
   const soldier = s.soldier
-  if (soldier && (soldier.attack > 0 || soldier.cooldown > 0)) return 4
-  if (soldier && (soldier.order >= 0 || s.action === 'walking')) return 3
+  if (soldier && (soldier.cooldown > 0 || (soldier.attack > 0 && s.action !== 'walking'))) return 4
+  if (soldier && (soldier.attack > 0 || soldier.order >= 0 || s.action === 'walking')) return 3
   if (s.action === 'walking' || s.action === 'working') return 2
   return soldier ? 1 : 0
 }

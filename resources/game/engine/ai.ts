@@ -333,9 +333,9 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   const garrisons = new Set(view.buildings.filter(b => b.owner === o.player && b.garrison !== undefined).map(b => b.id))
   const guards = new Map<number, number>()
   for (const s of mine) if (s.inside && garrisons.has(s.inside)) guards.set(s.inside, Math.max(guards.get(s.inside) ?? 0, s.id))
-  const movable = mine.filter(s => !o.soldierOrders?.get(s.id)?.treatment && (!s.inside || (guards.has(s.inside) && guards.get(s.inside) !== s.id)))
+  let movable = mine.filter(s => !o.soldierOrders?.get(s.id)?.treatment && (!s.inside || (guards.has(s.inside) && guards.get(s.inside) !== s.id)))
   if (!movable.length) return orders
-  const outside = movable.filter(s => !s.inside), ready = outside.filter(s => s.action !== 'walking' && !o.soldierOrders?.get(s.id)?.attack && (o.soldierOrders?.get(s.id)?.order ?? -1) < 0)
+  const outside = movable.filter(s => !s.inside); let ready = outside.filter(s => s.action !== 'walking' && !o.soldierOrders?.get(s.id)?.attack && (o.soldierOrders?.get(s.id)?.order ?? -1) < 0)
   const center = home(o)[0] ?? { x: mine[0]!.x, y: mine[0]!.y }
   // Defence: enemy soldiers seen on its own land are met where they stand.
   const intruders = view.settlers.filter(s => s.owner !== o.player && s.rank !== undefined && !s.inside && view.owner[at(s)] === o.player)
@@ -358,8 +358,37 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
     groups(responders.map(s => s.id), { type: 'move-soldiers', x: target.x, y: target.y })
     return orders
   }
-  // Attack: only buildings the player currently sees are in its view at all.
   const rules = new Map(o.rules.buildings.map(b => [b.id, b]))
+  // Preserve troops when possible. Outside an immediate territorial defence,
+  // allow seriously wounded soldiers to recover at an actual staffed healer.
+  const healers = view.buildings.filter(b => b.owner === o.player && b.phase === 'active' && !b.suspended && !!b.worker && !!rules.get(b.type)?.heal)
+    .map(b => { const heal = rules.get(b.type)!.heal!; return { x: b.x + heal.spot[0], y: b.y + heal.spot[1] } })
+    .filter(q => q.x >= 0 && q.y >= 0 && q.x < o.width && q.y < o.height && o.explored(at(q)) && view.owner[at(q)] === o.player)
+  if (healers.length) {
+    const recovering = new Set<number>()
+    const health = new Map(o.rules.professions.filter(p => p.soldier).map(p => [p.id, p.soldier!.health]))
+    const wounded = outside.filter(s => s.health !== undefined && s.rank !== undefined && s.health * 2 <= (health.get(s.profession)?.[s.rank - 1] ?? 0))
+      .sort((a, b) => a.health! - b.health! || a.id - b.id)
+    let dispatched = false
+    for (const soldier of wounded) {
+      const current = o.soldierOrders?.get(soldier.id)
+      if (healers.some(h => distance(h, soldier) <= 1 || (current?.order === at(h) && !current.attack))) { recovering.add(soldier.id); continue }
+      // Limit routing work to one new patient per decision, and only check
+      // destinations known to be reachable. Other wounded troops retain orders.
+      if (dispatched) continue
+      dispatched = true
+      const region = o.reachable(soldier.id)
+      const target = healers.filter(h => region.has(at(h))).sort((a, b) => distance(a, soldier) - distance(b, soldier) || at(a) - at(b))[0]
+      if (target) {
+        recovering.add(soldier.id)
+        groups([soldier.id], { type: 'move-soldiers', x: target.x, y: target.y, mode: 'forced' })
+      }
+    }
+    movable = movable.filter(s => !recovering.has(s.id))
+    ready = ready.filter(s => !recovering.has(s.id))
+  }
+  if (!movable.length) return orders
+  // Attack: only buildings the player currently sees are in its view at all.
   const targets = view.buildings.filter(b => b.owner !== o.player && b.phase === 'active' && rules.get(b.type)?.garrison)
     .sort((a, b) => distance(a, center) - distance(b, center) || a.id - b.id)
   const targetIds = new Set(targets.map(b => b.id))
@@ -431,17 +460,22 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       // site in one decision. Cache only within this immutable observation;
       // nothing survives to the next tick or needs serialization.
       const placements = new Map<string, string | null>(), harvests = new Map<string, boolean>()
+      const cacheLimit = 8192
       const o: Observation = {
         ...observation,
         placement(type, x, y) {
           const key = type + ':' + x + ':' + y
-          if (!placements.has(key)) placements.set(key, observation.placement(type, x, y))
-          return placements.get(key)!
+          if (placements.has(key)) return placements.get(key)!
+          const value = observation.placement(type, x, y)
+          if (placements.size < cacheLimit) placements.set(key, value)
+          return value
         },
         harvestable(type, x, y) {
           const key = type + ':' + x + ':' + y
-          if (!harvests.has(key)) harvests.set(key, observation.harvestable(type, x, y))
-          return harvests.get(key)!
+          if (harvests.has(key)) return harvests.get(key)!
+          const value = observation.harvestable(type, x, y)
+          if (harvests.size < cacheLimit) harvests.set(key, value)
+          return value
         },
       }
       const orders: Order[] = []
@@ -471,7 +505,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
         if (target) orders.push({ type: 'work-area', building: b.id, ...target })
       }
       const hungry = diagnosis.some(d => d.kind === 'food'), shortHanded = diagnosis.some(d => d.kind === 'population'), blockedDelivery = diagnosis.some(d => d.kind === 'delivery')
-      const sites = o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active' && !demolishing.has(b.id)).length
+      const sites = o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active' && !b.suspended && !demolishing.has(b.id)).length
       // Survey known own and neutral mountains until coal and iron are known: the first geologist uses a hammer,
       // later surveys reuse a geologist whose duty is done.
       const geologists = o.view.settlers.filter(s => s.owner === o.player && s.profession === 'geologist')
@@ -609,7 +643,7 @@ function resourceFrontier(o: Observation, policy: Want[]): Point | null {
     const known = mineral ? o.view.signs.filter(sign => sign.good === mineral && sign.amount > 0 && [0, o.player].includes(o.view.owner[sign.tile]!))
       .map(sign => ({ x: sign.tile % o.width, y: Math.floor(sign.tile / o.width) }))
       .sort((a, b) => distance(a, center) - distance(b, center) || a.y - b.y || a.x - b.x)
-      : find(o, visible!(o), o.width * o.height, { neutral: true })
+      : find(o, visible!(o), 1, { neutral: true })
     const target = known[0]
     if (target) {
       const walkable = new Set(o.rules.terrain.filter(t => t.walkable).map(t => t.id))
