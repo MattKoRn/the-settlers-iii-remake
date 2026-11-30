@@ -38,7 +38,13 @@ export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, 
       if (!first || s.id < first.id) first = s
       if (current !== null && s.id > current && (!following || s.id < following.id)) following = s
     }
-    return following ?? first ?? idleFollowing ?? idleFirst
+    // Explicit cycling traverses both active and idle subjects in ID order.
+    // With no current subject, start with activity when possible.
+    if (current === null) return first ?? idleFirst
+    if (following && idleFollowing) return following.id < idleFollowing.id ? following : idleFollowing
+    if (following || idleFollowing) return following ?? idleFollowing
+    if (first && idleFirst) return first.id < idleFirst.id ? first : idleFirst
+    return first ?? idleFirst
   }
   let best = 0, first: Settler | undefined, following: Settler | undefined, previous: Settler | undefined
   for (const s of settlers) {

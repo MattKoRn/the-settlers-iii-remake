@@ -62,3 +62,12 @@ test('manual camera can tour idle workers when no active subjects remain', () =>
   expect(chooseCameraTarget(units, 1, 2, true, true)?.id).toBe(9)
   expect(chooseCameraTarget(units, 1, 9, true, true)?.id).toBe(2)
 })
+
+test('manual next view leaves the only active unit for idle visible workers', () => {
+  const units = [subject(9, 'idle'), subject(2, 'working'), subject(5, 'idle'), subject(4, 'idle', { owner: 2 }), subject(3, 'inside', { inside: 1 })]
+  expect(chooseCameraTarget(units, 1, null, true, true)?.id).toBe(2)
+  expect(chooseCameraTarget(units, 1, 2, true, true)?.id).toBe(5)
+  expect(chooseCameraTarget(units, 1, 5, true, true)?.id).toBe(9)
+  expect(chooseCameraTarget(units, 1, 9, true, true)?.id).toBe(2)
+  expect(chooseCameraTarget(units, 1, 5)?.id).toBe(2)
+})

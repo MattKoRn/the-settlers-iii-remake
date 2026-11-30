@@ -251,7 +251,7 @@ export function diagnose(o: Observation): Diagnosis[] {
     const need = missing.reduce((n, t) => n + Math.max(0, (rules.get(t)?.cost.plank ?? 0) - stocked(o, t)), 0)
     // Refunds: half the cost of active buildings, everything already delivered to unfinished sites.
     // The wood chain itself, the castle and military buildings are never torn down for planks.
-    const spare = mine.filter(b => !['castle', 'woodcutter', 'forester', 'sawmill'].includes(b.type) && !rules.get(b.type)?.military)
+    const spare = mine.filter(b => !b.suspended && !['castle', 'woodcutter', 'forester', 'sawmill'].includes(b.type) && !rules.get(b.type)?.military)
       .map(b => ({ id: b.id, planks: b.phase === 'active' ? Math.floor((rules.get(b.type)?.cost.plank ?? 0) * num / den) : constructionPlanks(o, b.id) }))
       .filter(b => b.planks > 0).sort((a, b) => b.planks - a.planks || a.id - b.id)
     if (planks >= need) { /* Enough planks: the build policy places the missing producer. */ }
@@ -263,7 +263,7 @@ export function diagnose(o: Observation): Diagnosis[] {
   // ordering more sites. Only observed own or neutral granite establishes this route.
   const stoneCost = rules.get('stonecutter')?.cost.stone ?? 0
   if (!own(o, 'stonecutter') && find(o, t => o.object(t) === 'stone', 1, { neutral: true }).length && free(o, 'stone') < stoneCost) {
-    const spare = mine.filter(b => b.phase === 'active' && !['castle', 'woodcutter', 'forester', 'sawmill'].includes(b.type) && !rules.get(b.type)?.military)
+    const spare = mine.filter(b => b.phase === 'active' && !b.suspended && !['castle', 'woodcutter', 'forester', 'sawmill'].includes(b.type) && !rules.get(b.type)?.military)
       .map(b => ({ id: b.id, stone: Math.floor((rules.get(b.type)?.cost.stone ?? 0) * num / den) }))
       .filter(b => b.stone > 0).sort((a, b) => b.stone - a.stone || a.id - b.id)
     const recoverable = free(o, 'stone') + spare.reduce((n, b) => n + b.stone, 0) >= stoneCost
@@ -490,7 +490,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       // Keep the quarry's real budget even before granite is discovered.
       // Free piles can still be committed to existing sites, so conservatively
       // include those costs before promising stone to optional construction.
-      const quarry = o.view.buildings.some(b => b.owner === o.player && b.type === 'stonecutter' && !demolishing.has(b.id))
+      const quarry = o.view.buildings.some(b => b.owner === o.player && b.type === 'stonecutter' && !b.suspended && !demolishing.has(b.id) && !['exhausted', 'no-resources'].includes(b.shortage ?? ''))
       const canFund = (type: string): boolean => {
         const cost = o.rules.buildings.find(rule => rule.id === type)?.cost.stone ?? 0
         return quarry || type === 'stonecutter' || cost === 0 || free(o, 'stone') >= stoneBudget + cost

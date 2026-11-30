@@ -95,12 +95,13 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     }
     await stageMaps('')
     const snapshot = new Bun.CryptoHasher('sha256')
+    const optionalMaps = new Set(goldMapPaths)
     for (const [from, path] of staged) {
       const to = resolve(source, path)
       await mkdir(resolve(to, '..'), { recursive: true })
       await copyFile(from, to)
       const bytes = await readFile(to)
-      if (!bytes.length) throw new Error(`Empty GOG data file: ${path}`)
+      if (!bytes.length && !optionalMaps.has(path)) throw new Error(`Empty GOG data file: ${path}`)
       const digest = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
       snapshot.update(`${path}\0${digest}\n`)
     }
@@ -415,6 +416,12 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     catalog.push({ path: 'Map/TUTORIAL/T1.MAP', sha256: provenanceInputs.get(tutorialInput)!.sha256, asset: 't1', size: tutorial.area.size, singlePlayer: tutorial.info.singlePlayer, civilizations: tutorial.players.map(player => player.civilization), diagnostics: tutorial.diagnostics.length, unsupportedParts: tutorial.parts.filter(part => !part.decoded).length, briefing: briefingOf(tutorial) })
     for (const path of goldMapPaths) {
       const bytes = await readFile(resolve(source, path))
+      // Empty optional maps are failed candidates, not valid converter inputs.
+      // Their path and empty-file hash still contribute to the source snapshot.
+      if (!bytes.length) {
+        catalog.push({ path, sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex'), asset: null, error: 'Original map file is empty' })
+        continue
+      }
       const input = addInput(`gog:${path}`, 'original-file', path, bytes)
       inputs.push(input)
       const digest = provenanceInputs.get(input)!.sha256

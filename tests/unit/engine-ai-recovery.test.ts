@@ -490,3 +490,13 @@ describe('AI deadlock recovery', () => {
     expect(audit(s.context)).toEqual([])
   }, 180_000)
 })
+
+test('automatic recovery does not demolish a suspended building for bootstrap materials', () => {
+  const s = computer([{ type: 'medium-residence', x: 36, y: 54 }])
+  const house = [...s.state.buildings.values()].find(b => b.type === 'medium-residence')!
+  const observed = observe(s, 1)
+  const building = observed.view.buildings.find(b => b.id === house.id)!
+  building.suspended = true
+  expect(diagnose(observed).some(d => d.recovery?.type === 'demolish' && d.recovery.building === house.id)).toBe(false)
+  expect(economicAI(1).decide(observed).some(o => o.type === 'demolish' && o.building === house.id)).toBe(false)
+})

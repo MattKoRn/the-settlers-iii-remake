@@ -328,3 +328,12 @@ test('reward focus changes eligible weights without creating additional drops', 
   for (const u of UPGRADES.filter(u => u.cap !== null)) expect(BigInt(copy.view.levels[u.id] ?? '0') <= BigInt(u.cap!)).toBe(true)
   expect(total(copy.offlineDrops(600))).toBe(1n)
 })
+
+test('very long offline intervals preserve exact whole rewards and fractional boundaries', () => {
+  const seconds = Number.MAX_SAFE_INTEGER - (Number.MAX_SAFE_INTEGER % 600) - 1
+  const whole = BigInt(seconds) / 600n
+  const noExtra = new Progression(device(), 1000, () => 0.999)
+  const extra = new Progression(device(), 1000, () => 0)
+  expect(total(noExtra.offlineDrops(seconds))).toBe(whole)
+  expect(total(extra.offlineDrops(seconds))).toBe(whole + 1n)
+})

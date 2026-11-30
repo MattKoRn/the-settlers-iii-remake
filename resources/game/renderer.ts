@@ -178,6 +178,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (!frames?.length) return null
     return frames[((index % frames.length) + frames.length) % frames.length]!
   }
+  // Native 100% keeps exact source pixels; enhanced fractional/large zooms
+  // sample isolated sprite frames so neighboring atlas art never bleeds in.
+  const smoothSprites = (z: number): boolean => !!xbrz && z !== 1
   function sprite(key: string, view: Point, index = 0, alpha = 1, reveal = 1): void {
     const f = frame(key, index)
     if (!f?.width || !f.height || !atlas) return
@@ -187,14 +190,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (reveal < 1) {
       // Construction stages rise from the ground as material is built in.
       const visible = Math.max(1, Math.round(f.height * reveal))
-      const source = xbrz && (z >= 1.5 || z < 1) ? isolatedFrame(f) : null
+      const source = smoothSprites(z) ? isolatedFrame(f) : null
       const smooth = ctx!.imageSmoothingEnabled
       if (source) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium' }
       ctx!.drawImage(source ?? atlas.image, source ? 0 : f.x, (source ? 0 : f.y) + f.height - visible, f.width, visible, x, y + (f.height - visible) * z, f.width * z, visible * z)
       ctx!.imageSmoothingEnabled = smooth
     }
     else {
-      const source = xbrz && (z >= 1.5 || z < 1) ? isolatedFrame(f) : null
+      const source = smoothSprites(z) ? isolatedFrame(f) : null
       if (source) {
         const smooth = ctx!.imageSmoothingEnabled
         ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium'
@@ -209,11 +212,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const body = frame(item.sprite, index)
     const mask = body?.torso ? atlas!.frames.get(body.torso)?.find(mask => mask.frame === body.frame) : null
     if (mask) {
-      const source = clothing(mask, playerSlots[item.owner - 1]!)
+      const z = camera.zoom, x = camera.x + (item.view.x + mask.offsetX) * z, y = camera.y + (item.view.y + mask.offsetY) * z
+      // Avoid allocating/tinting a mask whose pixels cannot reach the screen.
+      const source = x + mask.width * z > 0 && y + mask.height * z > 0 && x < width && y < height ? clothing(mask, playerSlots[item.owner - 1]!) : null
       if (source) {
         const smooth = ctx!.imageSmoothingEnabled
-        if (xbrz && (camera.zoom >= 1.5 || camera.zoom < 1)) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = camera.zoom < 1 ? 'high' : 'medium' }
-        ctx!.drawImage(source, camera.x + (item.view.x + mask.offsetX) * camera.zoom, camera.y + (item.view.y + mask.offsetY) * camera.zoom, mask.width * camera.zoom, mask.height * camera.zoom)
+        if (smoothSprites(z)) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = z < 1 ? 'high' : 'medium' }
+        ctx!.drawImage(source, x, y, mask.width * z, mask.height * z)
         ctx!.imageSmoothingEnabled = smooth
       }
     }

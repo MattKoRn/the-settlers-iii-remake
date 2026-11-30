@@ -255,9 +255,11 @@ export class Progression {
   offlineDrops(seconds: number): Levels {
     if (!Number.isSafeInteger(seconds) || seconds < 0) return {}
     if (seconds === 0) return {}
-    const expected = seconds / DROP_SECONDS
-    const whole = Math.floor(expected)
-    const fraction = expected - whole
+    // Derive the fraction from integer seconds; subtracting large floating
+    // quotients can round a nearly complete interval to a full one.
+    const remainder = seconds % DROP_SECONDS
+    const whole = (seconds - remainder) / DROP_SECONDS
+    const fraction = remainder / DROP_SECONDS
     let count = whole
     if (fraction > 0) {
       const sample = this.rng()
