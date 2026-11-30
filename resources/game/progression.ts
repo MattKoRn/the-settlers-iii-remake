@@ -207,6 +207,9 @@ export class Progression {
     return true
   }
   dismiss(): void { this.view.offline = null; this.save() }
+  /** After a report is acknowledged, redeem only already-earned active credit.
+   * Battle mode and the player's auto-claim preference still apply. */
+  dismissAndClaim(): string | null { this.dismiss(); return this.claimAutomatically() }
   activeTime(seconds: number): void {
     if (seconds <= 0 || !Number.isFinite(seconds)) return
     this.active = Math.min(Number.MAX_SAFE_INTEGER, this.active + seconds)

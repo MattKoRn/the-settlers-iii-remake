@@ -843,7 +843,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   }
   const dismissOffline = (): void => {
     if (!progress?.view.offline) return
-    progress.dismiss(); emit(); canvas.focus()
+    // An acknowledged offline report should not require another running
+    // simulation frame before opted-in peaceful claims can be redeemed.
+    const notice = ready && session && !setupOpen && session.state.mission?.outcome[me] !== 'lost' ? progress.dismissAndClaim() : (progress.dismiss(), null)
+    if (notice) message = notice
+    emit(); canvas.focus()
   }
   const toggleAutoPlay = (): void => {
     if (!progress || !ready || modal()) return

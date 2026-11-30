@@ -372,3 +372,36 @@ test('offline report fractions survive repeated visible sleeps and reloads', () 
   expect(b.view.offline?.seconds).toBe(121)
   expect(total(b.view.levels)).toBe(0n)
 })
+
+test('acknowledging offline progress can redeem banked peaceful credit once', () => {
+  const p = new Progression(device(), 1000, () => 0)
+  p.activeTime(600); p.view.autoClaim = true
+  p.resume(601000)
+  expect(p.view.offline?.seconds).toBe(600)
+  expect(total(p.view.levels)).toBe(1n)
+  expect(p.claimAutomatically()).toBeNull()
+  expect(p.dismissAndClaim()).toContain('settlement')
+  expect(p.snapshot().banked).toBe(0)
+  expect(total(p.view.levels)).toBe(2n)
+  expect(p.dismissAndClaim()).toBeNull()
+})
+
+test('offline acknowledgement never automatically redeems battle or opted-out credit', () => {
+  const p = new Progression(device(), 1000, () => 0)
+  p.activeTime(600); p.resume(601000)
+  expect(p.dismissAndClaim()).toBeNull()
+  p.view.autoClaim = true; p.view.battle = true
+  expect(p.dismissAndClaim()).toBeNull()
+  expect(p.snapshot().banked).toBe(1)
+  expect(total(p.view.levels)).toBe(1n)
+})
+
+test('invalid injected workshop levels cannot slow or poison production', () => {
+  const ctx = {} as Context, levels = { 'work:woodcutter': '-20' }
+  installModifiers(ctx, { levels: () => levels, kill: () => {} })
+  expect(workTicks(ctx, 1, 'woodcutter', 100)).toBe(100)
+  levels['work:woodcutter'] = 'not a level'
+  expect(workTicks(ctx, 1, 'woodcutter', 100)).toBe(100)
+  levels['work:woodcutter'] = '999999'
+  expect(workTicks(ctx, 1, 'woodcutter', 100)).toBe(50)
+})
