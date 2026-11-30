@@ -1,1 +1,1 @@
-improve, bug fix, polish and balance this auto-camera, auto-play and ai players' AI, offline progress and upgrades mods. Also work on importing the full version of Settlers 3 in to this browser game.
+improve, bug fix, polish and balance this auto-camera, auto-play and ai players' AI, offline progress and upgrades mods. Also work on importing the full version of Settlers 3 in to this browser game. Also, work on performance for the game.
