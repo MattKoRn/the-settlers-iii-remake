@@ -1,0 +1,8 @@
+Add a infinite levelable upgrades system with 50 upgrades spread across tabs and sub tabs in it's own menu which can be opened via a hotkey. Upgrades can be found from kills and offline progress at a low rate. report in chat when a upgrade drops. uncap all upgrades but game breaking or speed related ones. Add a offline progress popup that must be dismissed manually, has no duration cap, shows how long I was gone for in days, hours, minutes and seconds. Upgrades should drop roughly around once every ~10 minutes. Give all other computer players a temporary profile based off my average power and with rng. Use unlimited number suffixes across the entire game when needed. Make the upgrades persist new games. Make sure everything happens in the game, nothing outside of the game. Make a hotkey to bring up the Upgrades menu and pause the game while it’s open.
+
+Also add auto-play for my side and a auto-camera that only focuses on my side.
+Also, add a one-click script that auto compiles, installs and makes a shortcut on the desktop to launch the game with this mod. Also make battles always manual but with the AI controlling my army in them and with a auto-camera that follows my units and pans not snaps.
+
+Also make a one click .bat that sets everything up and adds a desktop shortcut.
+
+Also improve, bug fix, polish and balance this mod/game.
