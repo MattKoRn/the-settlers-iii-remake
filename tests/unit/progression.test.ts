@@ -250,3 +250,14 @@ test('restoring an old offline report drops zero-count rewards', () => {
   const p = new Progression(store, 1000, () => 0)
   expect(p.view.offline?.drops).toEqual({ 'bowman:attack': '2' })
 })
+
+
+test('equivalent faction workshops benefit from the same permanent upgrade', () => {
+  const ctx = {} as Context
+  installModifiers(ctx, { levels: () => ({ 'work:winery': '20', 'work:grain-farm': '30', 'work:coal-mine': '40', 'work:gold-mine': '50' }), kill: () => {} })
+  for (const id of ['winery', 'brewery', 'distillery', 'mead-brewery']) expect(workTicks(ctx, 1, id, 100)).toBe(80)
+  for (const id of ['rice-farm', 'beekeeper']) expect(workTicks(ctx, 1, id, 100)).toBe(70)
+  expect(workTicks(ctx, 1, 'sulfur-mine', 100)).toBe(60)
+  expect(workTicks(ctx, 1, 'gem-mine', 100)).toBe(50)
+  expect(UPGRADES).toHaveLength(50)
+})

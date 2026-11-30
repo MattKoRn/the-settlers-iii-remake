@@ -127,7 +127,7 @@ function baseSnapshot(session: Session | null, selected: number | null, message:
 const sessionFaction = (session: Session | null): string => session?.state.players[0]?.civilization ?? 'roman'
 
 export function snapshot(...args: Parameters<typeof baseSnapshot>) {
-  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], goldMaps: [] as GoldMapEntry[], goldMapError: '', newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
+  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], goldMaps: [] as GoldMapEntry[], goldMapError: '', originalBriefing: null as { text: string, tip: string } | null, newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
 }
 
 /** The Goods and Settlers menus' settings: urgent orders and priorities for smiths, transport order, and occupation limits. */
@@ -309,6 +309,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let speed = 1, message = 'Preparing original graphics and your settlement...', disposed = false, sound = false, soundPending = false
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
   let goldFactions: GoldFaction[] = [], goldMaps: GoldMapEntry[] = [], goldMapError = ''
+  let originalBriefing: { text: string, tip: string } | null = null
   let playerCatalog: PlayerSlotCatalog = [], playerSlots: readonly number[] = DEFAULT_PLAYER_SLOTS
   let prototypeKept = false
   // Computer players act through the same command queue as the person playing.
@@ -339,6 +340,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const value = snapshot(session, selected, message, modal() ? 0 : speed, tool, sound, ready && assetsReady, troops.selected().length, me)
     value.xbrz = renderer.xbrzEnabled()
     value.goldFactions = goldFactions; value.goldMaps = goldMaps; value.goldMapError = goldMapError
+    value.originalBriefing = originalBriefing ?? (session?.identity.content.id.startsWith('gold-map-') ? goldMaps.find(entry => entry.sha256 === session?.identity.content.digest)?.briefing ?? null : null)
     value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
     if (progress) {
@@ -399,9 +401,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   // The castle on generated starts, otherwise the first building or settler an original map gives the player.
   const castle = (): Point | null => {
     if (!session) return null
-    const own = [...session.state.buildings.values()].filter(b => b.owner === me)
-    const b = own.find(b => b.type === 'castle') ?? own[0]
-    if (b) return { x: b.x, y: b.y }
+    let fallback: Point | null = null
+    for (const b of session.state.buildings.values()) if (b.owner === me) {
+      if (b.type === 'castle') return { x: b.x, y: b.y }
+      fallback ??= { x: b.x, y: b.y }
+    }
+    if (fallback) return fallback
     for (const s of session.state.settlers.values()) if (s.owner === me) return { x: s.x, y: s.y }
     return null
   }
@@ -417,6 +422,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
+    originalBriefing = null
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
     lastPaintKey = ''; lastPaintAt = 0
@@ -868,7 +874,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
             renderer.home({ x: focus.x + (nx - focus.x) * t, y: focus.y + (ny - focus.y) * t }, elevation + (map.elevation[tracked.next]! - elevation) * t)
           }
           else renderer.home(focus, elevation)
-          const blend = reduceMotion() ? 1 : 1 - Math.exp(-Math.min(delta, 100) / 450)
+          const distance = Math.hypot(renderer.camera.x - x, renderer.camera.y - y)
+          const blend = reduceMotion() || distance < 0.5 ? 1 : 1 - Math.exp(-Math.min(delta, 100) / 450)
           renderer.camera.x = x + (renderer.camera.x - x) * blend
           renderer.camera.y = y + (renderer.camera.y - y) * blend
         }
@@ -890,6 +897,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    homeCamera() {
+      if (!ready || !session || modal()) return
+      holdCamera(); cameraFocusId = null; cameraRecheck = 0
+      center(); drawOverview(); emit()
+    },
     nextCameraSubject() {
       if (!ready || !session || !progress?.view.autoCamera || modal() || tool || pointer) return
       const target = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, true, true)
@@ -977,7 +989,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!faction) throw new Error('This map needs a supported single civilization and one to twenty players.')
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives, preferredFaction, humanSeat)
-      adopt(result.session); setupOpen = false; speed = 1
+      adopt(result.session); originalBriefing = asset.briefing ?? null; setupOpen = false; speed = 1
       report(`${objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()
     },

@@ -145,12 +145,25 @@ finishers.set('duty', (ctx, s, program, ok) => {
 /** Recomputes what each player can currently see and permanently records what it has explored. */
 export function updateVisibility(ctx: Context): void {
   const map = ctx.state.map
+  // Preserve each owner's original entity iteration order, but partition
+  // once instead of scanning every other owner's entities for every player.
+  const settlers = new Map<number, Settler[]>(), buildings = new Map<number, Building[]>()
+  for (const s of ctx.state.settlers.values()) {
+    let list = settlers.get(s.owner)
+    if (!list) { list = []; settlers.set(s.owner, list) }
+    list.push(s)
+  }
+  for (const b of ctx.state.buildings.values()) {
+    let list = buildings.get(b.owner)
+    if (!list) { list = []; buildings.set(b.owner, list) }
+    list.push(b)
+  }
   for (const player of ctx.state.players) {
     // Sight is rebuilt from scratch, then only tiles whose fog actually changed mark their chunk.
     const visible = new Uint8Array(player.visible.length)
     const mark = (center: { x: number, y: number }, radius: number): void => { for (const t of area(map, center, radius)) visible[t] = 1 }
-    for (const s of ctx.state.settlers.values()) if (s.owner === player.id) mark(s, ctx.rules.visibility.settler)
-    for (const b of ctx.state.buildings.values()) if (b.owner === player.id) mark(b, ruleOf(ctx, b).vision)
+    for (const s of settlers.get(player.id) ?? []) mark(s, ctx.rules.visibility.settler)
+    for (const b of buildings.get(player.id) ?? []) mark(b, ruleOf(ctx, b).vision)
     // A Magic Eye keeps its land in sight until it closes.
     for (const eye of ctx.state.eyes ?? []) if (eye.player === player.id && eye.until > ctx.state.tick) mark(pointAt(ctx, eye.tile), eye.radius)
     if (player.controller === 'observer') visible.fill(1)

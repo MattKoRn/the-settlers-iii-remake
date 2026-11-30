@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { availableGoldFactions, createGoldGame, createOriginalSandbox, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
-import { originalMapFaction, readOriginalMapRecords, readOriginalVictory } from '../../resources/game/maps'
+import { originalMapFaction, readOriginalBriefing, readOriginalMapRecords, readOriginalVictory } from '../../resources/game/maps'
 import { PUBLISHED_RULES, restore, save } from '../../resources/game/engine'
 
 test('GOG civilization options require original art and the edition marker', () => {
@@ -190,4 +190,11 @@ test('original map seat selection keeps source colors and start locations togeth
   expect(copy.checksum()).toBe(session.checksum())
   copy.dispose(); session.dispose()
   expect(() => createOriginalSandbox(originalFixture(), 2, true, 'roman', 1)).toThrow('valid original player seat')
+})
+
+
+test('original briefing is optional, bounded plain text, without control characters', () => {
+  expect(readOriginalBriefing(null, undefined)).toBeUndefined()
+  expect(readOriginalBriefing('  Mission\u0000 text  ', 'Tip')).toEqual({ text: 'Mission text', tip: 'Tip' })
+  expect(readOriginalBriefing('x'.repeat(5000), null)?.text.length).toBe(4096)
 })

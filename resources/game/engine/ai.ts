@@ -461,8 +461,10 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const missing = ['coal', 'ironore'].some(good => !o.view.signs.some(sign => sign.good === good && sign.amount > 0))
       // A hammer a building is waiting for is not taken for a geologist: count unstaffed buildings whose worker uses one.
       const tools = new Map(o.rules.professions.map(p => [p.id, p.tool])), workers = new Map(o.rules.buildings.map(b => [b.id, b.worker]))
-      const awaited = o.view.buildings.filter(b => b.owner === o.player && !b.worker && (b.phase !== 'active' || tools.get(workers.get(b.type) ?? '') === 'hammer')).length
-      if (!diagnosis.some(d => d.recovery?.type === 'dismiss') && missing && own(o, 'sawmill') > 0 && o.view.buildings.some(b => b.owner === o.player && b.type === 'sawmill' && b.phase === 'active') && (geologists.length === 0 ? offered(o, 'hammer') > awaited : idle)) {
+      const awaited = o.view.buildings.filter(b => b.owner === o.player && !b.worker && !demolishing.has(b.id) && (b.phase !== 'active' || tools.get(workers.get(b.type) ?? '') === 'hammer')).length
+      const idleCarriers = o.view.settlers.filter(s => s.owner === o.player && s.profession === 'carrier' && !s.inside && !s.cargo && !s.busy).length
+      const surveyReserve = Math.ceil(o.view.population * o.settings.carrierRatio / 100)
+      if (!diagnosis.some(d => d.recovery?.type === 'dismiss') && missing && own(o, 'sawmill') > 0 && o.view.buildings.some(b => b.owner === o.player && b.type === 'sawmill' && b.phase === 'active') && (geologists.length === 0 ? offered(o, 'hammer') > awaited && idleCarriers > surveyReserve : idle)) {
         const occupied = new Set(o.view.buildings.flatMap(b => footprint(o.rules.buildings.find(rule => rule.id === b.type)!, b).map(p => indexOf(o, p.x, p.y))))
         const blocked = new Set(o.rules.objects.filter(object => object.blocks).map(object => object.id))
         const mountainTerrain = terrainPredicate(o, 'mountain')
@@ -495,7 +497,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const pioneers = o.view.settlers.filter(s => s.owner === o.player && s.profession === 'pioneer')
       const readyPioneer = pioneers.some(s => !s.inside && !s.cargo && s.action !== 'walking' && (!s.busy || s.diagnostic === 'duty complete'))
       const tool = o.rules.professions.find(p => p.id === 'pioneer')?.tool
-      const carriers = o.view.settlers.filter(s => s.owner === o.player && s.profession === 'carrier' && !s.inside && !s.cargo && !s.busy).length
+      const carriers = idleCarriers
       const surveyCrew = geologists.length === 0 && orders.some(command => command.type === 'specialists' && command.profession === 'geologist') ? 1 : 0
       const canEquip = pioneers.length === 0 && (tool === null || (typeof tool === 'string' && offered(o, tool) > 0))
         && carriers - surveyCrew - 1 >= Math.ceil(o.view.population * o.settings.carrierRatio / 100)
@@ -507,9 +509,11 @@ export function economicAI(player: number, options: { interval?: number, maxSite
         if (at && free(o, 'stone') >= (stoneRule.cost.stone ?? 0)) orders.push({ type: 'build', building: 'stonecutter', ...at })
         return orders
       }
-      const have = (type: string): number => own(o, type)
+      const counts = new Map<string, number>()
+      for (const b of o.view.buildings) if (b.owner === o.player && !demolishing.has(b.id)) counts.set(b.type, (counts.get(b.type) ?? 0) + 1)
+      const have = (type: string): number => counts.get(type) ?? 0
       // Hungry mines put the fisher first, and buildings without workers put a residence first, whatever the usual order.
-      const timber: Want[] = !o.view.buildings.some(b => b.owner === o.player && b.type === 'sawmill') && (have('woodcutter') > 0 || free(o, 'log') > 0) ? [{ building: 'sawmill', count: 1, near: home }] : []
+      const timber: Want[] = !have('sawmill') && (have('woodcutter') > 0 || free(o, 'log') > 0) ? [{ building: 'sawmill', count: 1, near: home }] : []
       const reserve = Math.ceil(o.view.population * o.settings.carrierRatio / 100)
       const armyShort = !!options.military && have('barracks') > 0 && (o.view.professions.carrier ?? 0) < reserve + 5
       const incoming = o.view.buildings.some(b => b.owner === o.player && !b.suspended && o.rules.buildings.some(rule => rule.id === b.type && rule.residents) && (b.phase !== 'active' || (b.residentsRemaining ?? 0) > 0))

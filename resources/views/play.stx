@@ -65,16 +65,19 @@ const goldSize = state<GoldSize>(128)
 const goldOpponents = state(1)
 const goldBusy = state(false)
 const goldMap = state('')
+const goldSearch = state('')
 const goldSeat = state(0)
 const goldObjectives = state<boolean | 'conquest'>(false)
 const goldMapChoices = derived(() => view().goldMaps.filter(entry => sandboxCandidate(entry) && (entry.civilizations?.every(civ => civ === 255) ? view().goldFactions.length > 0 : view().goldFactions.includes(originalMapFaction(entry.civilizations)!))))
+const filteredGoldMaps = derived(() => goldMapChoices().filter(entry => entry.asset === goldMap() || entry.path.toLowerCase().includes(goldSearch().trim().toLowerCase())))
+const chosenGoldMap = derived(() => view().goldMaps.find(entry => entry.asset === goldMap()))
 const goldMapFreeChoice = derived(() => !!goldMap() && !!view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.every(civ => civ === 255))
 const goldSeatOptions = derived(() => Array.from({ length: view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.length ?? 1 }, (_, i) => i))
 const goldChoices = derived(() => view().goldFactions)
 function openRestart(): void {
   if (confirmRestart()) { closeRestart(); return }
   if (goldChoices().length) {
-    seedDraft.set(''); seedError.set(''); goldMap.set(''); goldSeat.set(0); goldObjectives.set(false)
+    seedDraft.set(''); seedError.set(''); goldMap.set(''); goldSearch.set(''); goldSeat.set(0); goldObjectives.set(false)
     const current = view().civilization as GoldFaction
     goldFaction.set(goldChoices().includes(current) ? current : goldChoices()[0]!)
     game?.setNewGameSetup(true)
@@ -225,6 +228,7 @@ onDestroy(() => game?.dispose())
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoCamera" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.autoCamera ? 'On' : 'Off' }}</button>
           <span :if="view().progress.cameraSubject" class="guide-note">Following: {{ view().progress.cameraSubject }}</span>
           <button :if="view().progress.autoCamera" type="button" class="map-button" :disabled="!view().ready" @click="game?.nextCameraSubject()" title="Switch to another equally interesting unit">Next view</button>
+          <button :if="view().progress.autoCamera" type="button" class="map-button" :disabled="!view().ready" @click="game?.homeCamera()" title="Return to your settlement and briefly hold automatic camera">Home view</button>
         </div>
         <div class="guide-panel" :if="showGuide()" tabindex="0" role="region" aria-label="Playing guide">
           <h2>Every good is carried.</h2>
@@ -251,12 +255,14 @@ onDestroy(() => game?.dispose())
             <p>Original GOG graphics detected. Choose a generated game or an experimental imported-map sandbox.</p>
             <fieldset :if="goldMapChoices().length">
               <legend>Map source</legend>
+              <input type="search" x-model="goldSearch" aria-label="Search original maps" placeholder="Find original map by name" class="w-full bg-transparent border border-white/20 rounded px-2 py-2">
               <select x-model="goldMap" @change="goldSeat.set(0)" aria-label="Original map sandbox" class="w-full bg-transparent border border-white/20 rounded px-2 py-2">
                 <option value="">Generated map</option>
-                <option :for="entry in goldMapChoices()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
+                <option :for="entry in filteredGoldMaps()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
               </select>
               <p class="guide-note">Experimental: maps with up to twenty players of a single civilization can start. Free-choice slots use the map's fixed civilization, or your chosen civilization if every slot is free choice. Original scripts and teams are not executed. Unsupported starts are refused.</p>
             </fieldset>
+            <details :if="chosenGoldMap()?.briefing"><summary>Original mission briefing</summary><p class="guide-note">{{ chosenGoldMap()?.briefing?.text }}</p><p :if="chosenGoldMap()?.briefing?.tip" class="guide-note">Tip: {{ chosenGoldMap()?.briefing?.tip }}</p></details>
             <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === true" @click="goldObjectives.set(true)">Translated objectives (experimental)</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === 'conquest'" @click="goldObjectives.set('conquest')">Conquest</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. Conquest uses remake rules: capture every rival's last military building. If refused, try free sandbox.</p></fieldset>
             <fieldset :if="goldMap() && goldObjectives() !== true && goldSeatOptions().length > 1"><legend>Your original starting seat</legend><div class="flex flex-wrap gap-2"><button :for="seat in goldSeatOptions()" type="button" class="quiet-button" :aria-pressed="goldSeat() === seat" @click="goldSeat.set(seat)">Player {{ seat + 1 }}</button></div><p class="guide-note">Choose a different starting settlement. Translated objectives use the original first seat.</p></fieldset>
             <p :if="view().goldMaps.length" class="guide-note">{{ goldMapChoices().length }} sandbox candidates out of {{ view().goldMaps.length }} installed maps. Other maps require more engine support.</p>
@@ -297,7 +303,7 @@ onDestroy(() => game?.dispose())
           <DialogPanel :flush="true" variant="center" className="restart-panel progression-panel">
             <DialogTitle as="h2">Permanent upgrades</DialogTitle>
             <p>50 upgrades. Levels are applied automatically when found and survive new settlements. The simulation is paused while this menu is open.</p>
-            <p>Military levels have no level limit; final damage is bounded to 0.25–4× base. Each production upgrade stops at level 50 (half the original work time).</p>
+            <p>Military levels have no level limit; final damage is bounded to 0.25–4× base. Each production upgrade stops at level 50 (half the original work time). Equivalent faction workshops share levels: wine, beer, liquor and mead; grain, rice and honey; coal and sulfur; gold and gems.</p>
             <p>Banked {{ view().progress.battle ? 'kill' : 'settlement' }} rewards: <strong>{{ formatNumber(view().progress.banked) }}</strong>. Next reward earned in {{ formatNumber(view().progress.nextDropSeconds) }} active seconds.</p>
             <progress class="w-full" aria-label="Progress toward next active reward" :value="DROP_SECONDS - view().progress.nextDropSeconds" :max="DROP_SECONDS"></progress>
             <p :if="!view().progress.battle" class="guide-note">Peaceful settlements and victorious matches can claim earned rewards without further combat.</p>
@@ -370,6 +376,7 @@ onDestroy(() => game?.dispose())
             <button type="button" class="text-button" :aria-pressed="view().minimap.buildings" @click="game?.overview({ buildings: !view().minimap.buildings })">Buildings: {{ view().minimap.buildings ? 'shown' : 'hidden' }}</button>
           </div>
         <div class="settlement-heading" :if="menu().sub !== 'production'"><span class="eyebrow">YOUR SETTLEMENT</span><div class="flex items-center justify-between"><h1>{{ seatName() }}</h1><span class="settlement-count">{{ formatNumber(view().buildings) }} {{ view().buildings === 1 ? 'building' : 'buildings' }}</span></div><p>Settlers <strong>{{ formatNumber(view().population) }}</strong></p></div>
+        <details :if="view().originalBriefing" class="guide-note"><summary>Original mission briefing (reference)</summary><p>{{ view().originalBriefing?.text }}</p><p :if="view().originalBriefing?.tip">Tip: {{ view().originalBriefing?.tip }}</p><p>Original scripts are not active.</p></details>
         <section class="control-center" aria-label="Control center">
           <div :if="menu().main === 'buildings'">
             <div class="flex items-center justify-between section-heading"><h2>{{ LABELS[menu().sub] }} buildings</h2><button type="button" class="text-button" @click="inspect()">Inspect</button></div>

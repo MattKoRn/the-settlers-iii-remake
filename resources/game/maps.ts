@@ -2,7 +2,7 @@ import type { OriginalMapInput } from './engine'
 import type { OriginalVictory } from './engine/mission'
 import type { GoldFaction } from './new-game'
 
-export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string }
+export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string, briefing?: OriginalBriefing }
 
 /** A single session still has a single rules profile. All fixed civilization
  * slots must agree; free-choice slots adopt that faction (all-free uses the selected faction, default Roman).
@@ -29,10 +29,17 @@ export async function loadGoldMapCatalog(): Promise<GoldMapEntry[]> {
   const raw = await response.json() as { version?: number, playableMissionsVerified?: boolean, maps?: GoldMapEntry[] }
   if (raw?.version !== 1 || raw.playableMissionsVerified !== false || !Array.isArray(raw.maps) || raw.maps.length > 100000
     || raw.maps.some(map => !map || typeof map.path !== 'string' || !/^[a-f0-9]{64}$/.test(map.sha256) || (map.asset !== null && (typeof map.asset !== 'string' || !validMapAsset(map.asset))) || (map.civilizations !== undefined && (!Array.isArray(map.civilizations) || map.civilizations.length > 20 || map.civilizations.some(civ => !Number.isInteger(civ) || civ < 0 || civ > 255))))) throw new Error('The Gold map catalog is invalid.')
-  return raw.maps
+  return raw.maps.map(entry => ({ ...entry, briefing: readOriginalBriefing(entry.briefing?.text, entry.briefing?.tip) }))
 }
 
-export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string }, victory?: OriginalVictory }
+export interface OriginalBriefing { text: string, tip: string }
+/** Original quest text is displayed as plain text, never executed as markup or a script. */
+export function readOriginalBriefing(text: unknown, tip: unknown): OriginalBriefing | undefined {
+  const clean = (value: unknown): string => typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 4096) : ''
+  const result = { text: clean(text), tip: clean(tip) }
+  return result.text || result.tip ? result : undefined
+}
+export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string }, victory?: OriginalVictory, briefing?: OriginalBriefing }
 
 /** Validate decoded victory data before translating it into engine objectives. */
 export function readOriginalVictory(value: unknown): OriginalVictory | undefined {
@@ -92,9 +99,11 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
   const records = readOriginalMapRecords(raw, size)
   const layers = raw.layers ?? {}
   const victory = readOriginalVictory(raw.originalMission?.victory)
+  const briefing = readOriginalBriefing(raw.originalMission?.questText, raw.originalMission?.questTip)
   return {
     source: { path: String(raw.source.path), sha256: raw.source.sha256 },
     ...(victory ? { victory } : {}),
+    ...(briefing ? { briefing } : {}),
     input: {
       area: { size, elevation: decode(layers.elevation), landscape: decode(layers.landscape), objects: decode(layers.objects), resourceType: decode(layers.resourceType), resourceAmount: decode(layers.resourceAmount) },
       ...records,

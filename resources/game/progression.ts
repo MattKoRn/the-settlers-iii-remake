@@ -307,10 +307,17 @@ export function combatDamage(ctx: Context, attacker: Settler, target: Settler, b
   if (base <= 0) return base
   return Math.max(1, Math.round(base * Math.exp(Math.max(-Math.log(4), Math.min(Math.log(4), log)))))
 }
+// Share existing permanent levels with equivalent faction-specific workshops.
+ // No new roll entries: the saved 50-upgrade catalog and drop odds are unchanged.
+const WORK_EQUIVALENTS: Readonly<Record<string, string>> = {
+  brewery: 'winery', distillery: 'winery', 'mead-brewery': 'winery',
+  'rice-farm': 'grain-farm', beekeeper: 'grain-farm',
+  'gem-mine': 'gold-mine', 'sulfur-mine': 'coal-mine',
+}
 export function workTicks(ctx: Context, owner: number, building: string, ticks: number): number {
   const mod = modifiers.get(ctx)
   if (!mod) return ticks
-  const n = Math.min(50, Number(mod.levels(owner)['work:' + building] ?? 0))
+  const n = Math.min(50, Number(mod.levels(owner)['work:' + (WORK_EQUIVALENTS[building] ?? building)] ?? 0))
   return Math.max(1, Math.ceil(ticks * (100 - n) / 100))
 }
 export function recordUpgradeKill(ctx: Context, killer: number, victim: number): void {
