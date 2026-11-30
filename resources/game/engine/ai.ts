@@ -116,7 +116,7 @@ const POLICY: Want[] = [
   { building: 'forester', count: 1, near: o => find(o, t => o.object(t) === 'tree'), when: (_o, have) => have('woodcutter') > 0 },
   { building: 'small-residence', count: 1, near: home, when: (o, have) => have('sawmill') > 0 && (o.view.professions.carrier ?? 0) < 20 },
   { building: 'fisher', count: 1, near: o => find(o, terrainPredicate(o, 'sea')), when: (_o, have) => have('sawmill') > 0 },
-  { building: 'waterworks', count: 1, near: o => find(o, terrainPredicate(o, 'river')), when: (o, have) => have('fisher') > 0 || (have('sawmill') > 0 && find(o, terrainPredicate(o, 'sea'), 1).length === 0) },
+  { building: 'waterworks', count: 1, near: o => find(o, terrainPredicate(o, 'river')), when: (_o, have) => have('sawmill') > 0 },
   { building: 'grain-farm', count: 1, near: holdings, when: (_o, have) => have('waterworks') > 0 },
   { building: 'mill', count: 1, near: holdings, when: (_o, have) => have('grain-farm') > 0 },
   { building: 'bakery', count: 1, near: holdings, when: (_o, have) => have('mill') > 0 },
@@ -168,9 +168,9 @@ function recoveryCapacity(o: Observation) {
   const mine = o.view.buildings.filter(b => b.owner === o.player)
   const people = o.view.settlers.filter(s => s.owner === o.player)
   const births = mine.some(b => b.phase === 'active' && !b.suspended && (b.residentsRemaining ?? 0) > 0)
-  const staffedSmith = mine.some(b => b.phase === 'active' && b.worker && o.rules.buildings.find(r => r.id === b.type)?.workflow.kind === 'craft'
+  const staffedSmith = mine.some(b => b.phase === 'active' && !b.suspended && b.worker && o.rules.buildings.find(r => r.id === b.type)?.workflow.kind === 'craft'
     && (o.rules.buildings.find(r => r.id === b.type)!.workflow as { choices: string[] }).choices.includes('hammer'))
-  const smithProfessions = o.rules.buildings.filter(b => b.workflow.kind === 'craft' && b.workflow.choices.includes('hammer') && mine.some(m => m.type === b.id && m.phase === 'active')).map(b => b.worker)
+  const smithProfessions = o.rules.buildings.filter(b => b.workflow.kind === 'craft' && b.workflow.choices.includes('hammer') && mine.some(m => m.type === b.id && m.phase === 'active' && !m.suspended)).map(b => b.worker)
   const equippedSmith = people.some(s => smithProfessions.includes(s.profession) && s.tool === 'hammer')
   const specialists = people.filter(s => ['geologist', 'pioneer'].includes(s.profession))
   const idle = specialists.filter(s => !s.inside && !s.cargo && s.action !== 'walking' && (!s.busy || s.diagnostic === 'duty complete'))
@@ -189,7 +189,7 @@ function recoveryCapacity(o: Observation) {
   // smith has its inputs, its hammer can create replacements for the surveyor.
   const smithReady = mine.some(b => {
     const work = o.rules.buildings.find(r => r.id === b.type)?.workflow
-    return b.phase === 'active' && work?.kind === 'craft' && work.choices.includes('hammer')
+    return b.phase === 'active' && !b.suspended && work?.kind === 'craft' && work.choices.includes('hammer')
       && Object.entries(work.inputs).every(([good, amount]) => o.view.stacks.some(st => st.building === b.id && st.role === 'input' && st.good === good && st.amount >= amount))
   })
   const releaseHammer = !free(o, 'hammer') && !staffedSmith && !equippedSmith && (!builder || smithReady)
@@ -419,7 +419,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
  * in policy order near the resources it has seen, plus one geologist sent to
  * known mountains and unexplored frontiers. Difficulty is this declared policy and cadence.
  */
-export function economicAI(player: number, options: { interval?: number, maxSites?: number, military?: MilitaryPolicy } = {}): EconomicAI {
+export function economicAI(player: number, options: { interval?: number, maxSites?: number, military?: MilitaryPolicy, commandArmy?: boolean } = {}): EconomicAI {
   const interval = options.interval ?? 80, maxSites = options.maxSites ?? 2
   if (!Number.isSafeInteger(interval) || interval < 1 || !Number.isSafeInteger(maxSites) || maxSites < 0) throw new RangeError('Invalid AI decision cadence or construction quota')
   const policy = options.military ? [...POLICY, ...ARMS, ...OFFERINGS] : POLICY, stored = options.military ? [...STORED, ...MILITARY_STORED] : STORED
@@ -481,7 +481,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       // Recovery: once goods can be stored, store materials and tools so full doorsteps do not stop production.
       const validStored = stored.filter(g => o.rules.goods.includes(g))
       if (own(o, 'storage') > 0 && validStored.some(g => !o.settings.stored.includes(g))) orders.push({ type: 'settings', settings: { stored: [...new Set([...o.settings.stored, ...validStored])] } })
-      if (options.military) orders.push(...militaryOrders({ ...o, interval }, options.military))
+      if (options.military && options.commandArmy !== false) orders.push(...militaryOrders({ ...o, interval }, options.military))
       // Nothing can be built once materials are unrecoverable, so the computer orders no sites it cannot pay for.
       const capacity = recoveryCapacity(o)
       const stoneRule = o.rules.buildings.find(b => b.id === 'stonecutter')!

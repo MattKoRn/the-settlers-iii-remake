@@ -233,3 +233,14 @@ test('mixed original landscapes can be explicitly adapted without claiming origi
   expect(copy.checksum()).toBe(session.checksum())
   copy.dispose(); session.dispose()
 })
+
+
+test('original conversion exposes sorted diagnostics with consistent totals', () => {
+  const asset = originalFixture()
+  asset.input.area.objects[0] = 1
+  asset.input.area.objects[1] = 2
+  const { session, warnings, diagnostics } = createOriginalSandbox(asset, 2)
+  expect(diagnostics).toContainEqual({ description: 'decorative objects not represented', count: 2 })
+  expect(warnings).toBe(diagnostics.reduce((sum, row) => sum + row.count, 0))
+  session.dispose()
+})

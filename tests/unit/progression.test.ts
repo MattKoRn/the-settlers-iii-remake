@@ -306,3 +306,11 @@ test('offline remainder stays exact across fractional millisecond boundaries', (
   expect(total(p.view.levels)).toBe(1n)
   expect(p.snapshot().nextOfflineSeconds).toBe(600)
 })
+
+
+test('active progression never rounds past safe integer range', () => {
+  const store = device(), p = new Progression(store, 1000, () => 0)
+  p.activeTime(Number.MAX_SAFE_INTEGER)
+  p.save(1000)
+  expect(JSON.parse(store.getItem(PROFILE_KEY)!).active).toBe(Number.MAX_SAFE_INTEGER)
+})

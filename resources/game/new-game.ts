@@ -77,7 +77,7 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
  * Uses one matching civilization engineering profile, never the original mission script. */
-export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' | 'landscape' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number, generatedStarts: boolean } {
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' | 'landscape' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number, generatedStarts: boolean, diagnostics: { description: string, count: number }[] } {
   validateMapSeed(seed)
   const landscapeOnly = objectives === 'landscape'
   const source = asset.input
@@ -136,5 +136,6 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     session.dispose()
     throw new Error('Conquest requires every player to start with a completed military building. Choose sandbox mode instead.')
   }
-  return { session, generatedStarts, warnings: Object.values(world.diagnostics).reduce((sum, count) => sum + count, 0) }
+  const diagnostics = Object.entries(world.diagnostics).map(([description, count]) => ({ description, count })).sort((a, b) => b.count - a.count || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0))
+  return { session, generatedStarts, diagnostics, warnings: diagnostics.reduce((sum, row) => sum + row.count, 0) }
 }

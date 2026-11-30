@@ -15,7 +15,7 @@ import { loadGoldMapCatalog, loadOriginalMap, originalMapFaction } from './maps'
 import type { GoldMapEntry } from './maps'
 import { createRenderer } from './renderer'
 import { XBRZ_PREFERENCE } from './xbrz-filter'
-import { chooseCameraTarget, CAMERA_TOUR_MS, CAMERA_MANUAL_SUBJECT_MS } from './auto-camera'
+import { chooseCameraTarget, CAMERA_TOUR_MS, CAMERA_MANUAL_SUBJECT_MS, cameraBlend } from './auto-camera'
 import { scene } from './scene'
 import type { MinimapOptions } from './minimap'
 import { alertTarget, fromMinimap, minimapPixels, minimapSize, toMinimap } from './minimap'
@@ -127,7 +127,7 @@ function baseSnapshot(session: Session | null, selected: number | null, message:
 const sessionFaction = (session: Session | null): string => session?.state.players[0]?.civilization ?? 'roman'
 
 export function snapshot(...args: Parameters<typeof baseSnapshot>) {
-  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], goldMaps: [] as GoldMapEntry[], goldMapError: '', originalBriefing: null as { text: string, tip: string } | null, newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
+  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], goldMaps: [] as GoldMapEntry[], goldMapError: '', originalBriefing: null as { text: string, tip: string } | null, originalDiagnostics: [] as { description: string, count: number }[], newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
 }
 
 /** The Goods and Settlers menus' settings: urgent orders and priorities for smiths, transport order, and occupation limits. */
@@ -315,6 +315,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
   let goldFactions: GoldFaction[] = [], goldMaps: GoldMapEntry[] = [], goldMapError = ''
   let originalBriefing: { text: string, tip: string } | null = null
+  let originalDiagnostics: { description: string, count: number }[] = []
   let playerCatalog: PlayerSlotCatalog = [], playerSlots: readonly number[] = DEFAULT_PLAYER_SLOTS
   let prototypeKept = false
   // Computer players act through the same command queue as the person playing.
@@ -346,6 +347,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     value.xbrz = renderer.xbrzEnabled()
     value.goldFactions = goldFactions; value.goldMaps = goldMaps; value.goldMapError = goldMapError
     value.originalBriefing = originalBriefing ?? (session?.identity.content.id.startsWith('gold-map-') ? goldMaps.find(entry => entry.sha256 === session?.identity.content.digest)?.briefing ?? null : null)
+    value.originalDiagnostics = originalDiagnostics
     value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
     if (progress) {
@@ -431,7 +433,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
-    originalBriefing = null; overviewSource = null
+    originalBriefing = null; originalDiagnostics = []; overviewSource = null
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; cameraPinnedUntil = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
     lastPaintKey = ''; lastPaintAt = 0
@@ -444,7 +446,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       progress.view.battle = next.state.mission?.outcome[me] !== 'won' && next.state.players.some(p => p.id !== me && p.controller === 'computer')
       // Peaceful settlement automation should not divert scarce tools and
       // building materials into an army that has no opponent.
-      ownAI = economicAI(me, progress.view.battle && progress.view.autoMilitary ? { military: RIVAL_MILITARY } : {})
+      ownAI = economicAI(me, progress.view.battle ? { military: RIVAL_MILITARY, commandArmy: progress.view.autoMilitary } : {})
       const seed = generatedSeed(next) ?? [...next.identity.content.digest].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261)
       rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id, progress.view.difficulty)]))
       installModifiers(next.context, {
@@ -895,7 +897,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
           }
           else renderer.home(focus, elevation)
           const distance = Math.hypot(renderer.camera.x - x, renderer.camera.y - y)
-          const blend = reduceMotion() || distance < 0.5 ? 1 : 1 - Math.exp(-Math.min(delta, 100) / 450)
+          const blend = cameraBlend(delta, distance, reduceMotion())
           renderer.camera.x = x + (renderer.camera.x - x) * blend
           renderer.camera.y = y + (renderer.camera.y - y) * blend
         }
@@ -930,9 +932,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     toggleAutoMilitary() {
       if (!ready || !progress || !session || modal()) return
       progress.view.autoMilitary = !progress.view.autoMilitary
-      ownAI = economicAI(me, progress.view.battle && progress.view.autoMilitary ? { military: RIVAL_MILITARY } : {})
+      ownAI = economicAI(me, progress.view.battle ? { military: RIVAL_MILITARY, commandArmy: progress.view.autoMilitary } : {})
       progress.save()
-      report(progress.view.autoMilitary ? 'Autoplay may command your army in battles.' : 'Economy-only autoplay: new army orders remain yours.')
+      report(progress.view.autoMilitary ? 'Autoplay may command your army in battles.' : 'Economy-only autoplay: military supplies are automated; recruitment, promotions and troop orders remain yours.')
     },
     resumeAutoPlay() {
       if (!ready || !progress?.view.autoPlay || modal()) return
@@ -1041,7 +1043,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!faction) throw new Error('This map needs a supported single civilization and one to twenty players.')
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives, preferredFaction, humanSeat)
-      adopt(result.session); originalBriefing = asset.briefing ?? null; setupOpen = false; speed = 1
+      adopt(result.session); originalBriefing = asset.briefing ?? null; originalDiagnostics = result.diagnostics; setupOpen = false; speed = 1
       report(`${objectives === 'landscape' ? 'Original landscape rematch (scenario entities replaced)' : objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.generatedStarts ? 'Remake starting settlements. ' : ''}${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()
     },

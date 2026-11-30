@@ -199,7 +199,7 @@ export class Progression {
     this.active = Math.min(Number.MAX_SAFE_INTEGER, this.active + seconds)
     // Frame-duration additions can land a fraction of a microsecond below an earned interval.
     const boundary = Math.round(this.active / DROP_SECONDS) * DROP_SECONDS
-    if (Math.abs(this.active - boundary) < 1e-7) this.active = boundary
+    if (Number.isSafeInteger(boundary) && Math.abs(this.active - boundary) < 1e-7) this.active = boundary
   }
 
   private eligible(): Upgrade[] { return UPGRADES.filter(u => u.cap === null || level(this.view.levels, u.id) < BigInt(u.cap)) }

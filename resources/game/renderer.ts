@@ -68,20 +68,26 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     isolated.set(f, surface); isolatedBytes += bytes
     return surface
   }
-  const tinted = new Map<string, HTMLCanvasElement>(), tintLimit = 512
-  const clearTinted = (): void => { for (const surface of tinted.values()) { surface.width = 0; surface.height = 0 }; tinted.clear() }
+  const tinted = new Map<string, HTMLCanvasElement>(), tintLimit = 512, tintByteLimit = 8 * 1024 * 1024
+  let tintedBytes = 0
+  const clearTinted = (): void => { for (const surface of tinted.values()) { surface.width = 0; surface.height = 0 }; tinted.clear(); tintedBytes = 0 }
   function clothing(frame: AtlasFrame, slot: number): HTMLCanvasElement | null {
     if (!atlas || !frame.width || !frame.height) return null
     const key = `${frame.key}:${frame.frame}:${slot}`, cached = tinted.get(key)
     if (cached) { tinted.delete(key); tinted.set(key, cached); return cached }
+    const bytes = frame.width * frame.height * 4
+    if (bytes > tintByteLimit) return null
     const surface = canvas.ownerDocument.createElement('canvas')
     surface.width = frame.width; surface.height = frame.height
     const context = surface.getContext('2d')!
     context.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height)
     const data = context.getImageData(0, 0, frame.width, frame.height)
     data.data.set(colorTorsoPixels(data.data, slot)); context.putImageData(data, 0, 0)
-    if (tinted.size >= tintLimit) { const first = tinted.keys().next().value!; const old = tinted.get(first)!; old.width = 0; old.height = 0; tinted.delete(first) }
-    tinted.set(key, surface)
+    while (tinted.size && (tinted.size >= tintLimit || tintedBytes + bytes > tintByteLimit)) {
+      const first = tinted.keys().next().value!, old = tinted.get(first)!
+      tintedBytes -= old.width * old.height * 4; old.width = 0; old.height = 0; tinted.delete(first)
+    }
+    tinted.set(key, surface); tintedBytes += bytes
     return surface
   }
 
@@ -174,8 +180,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
   function sprite(key: string, view: Point, index = 0, alpha = 1, reveal = 1): void {
     const f = frame(key, index)
-    if (!f?.width || !atlas) return
+    if (!f?.width || !f.height || !atlas) return
     const z = camera.zoom, x = camera.x + (view.x + f.offsetX) * z, y = camera.y + (view.y + f.offsetY) * z
+    if (x + f.width * z <= 0 || y + f.height * z <= 0 || x >= width || y >= height) return
     ctx!.globalAlpha = alpha
     if (reveal < 1) {
       // Construction stages rise from the ground as material is built in.
@@ -442,6 +449,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     setAssets(value: Atlas) { clearIsolated(); clearTinted(); materials?.dispose(); atlas = value; spriteMargin = 64; for (const frames of value.frames.values()) for (const f of frames) spriteMargin = Math.max(spriteMargin, Math.abs(f.offsetX), Math.abs(f.offsetY), Math.abs(f.offsetX + f.width), Math.abs(f.offsetY + f.height)); materials = createTerrainMaterials(canvas.ownerDocument, value); clearChunks() },
     setPlayerSlots(slots: readonly number[]) { playerSlots = slots; clearChunks() },
     tintedFrameCount: () => tinted.size,
+    tintedFrameMemory: () => ({ bytes: tintedBytes, limit: tintByteLimit, entries: tinted.size }),
     /** Retained capacity and summed raster bytes drawn this frame, not RSS/GPU memory. */
     terrainCacheMemory: () => ({ entries: chunks.size, bytes: terrainBytes, inputBytes: terrainInputBytes, frameBytes: terrainFrameBytes, rebuiltChunks: terrainFrameBuilds, boundsBuilds, limit: TERRAIN_CACHE_BYTES }),
     terrainFrameMemory: () => ({ bytes: terrainFrame.width * terrainFrame.height * 4, limit: 8 * 1024 * 1024 }),

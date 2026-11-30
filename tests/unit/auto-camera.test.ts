@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { chooseCameraTarget } from '../../resources/game/auto-camera'
+import { chooseCameraTarget, cameraBlend } from '../../resources/game/auto-camera'
 import type { Settler } from '../../resources/game/engine/state'
 
 const subject = (id: number, action: Settler['action'], extra: Partial<Settler> = {}): Settler => ({ id, owner: 1, inside: 0, action, ...extra } as Settler)
@@ -41,4 +41,15 @@ test('manual next view can leave a single combat subject for an active civilian'
   expect(chooseCameraTarget(units, 1, 2, true)?.id).toBe(2)
   expect(chooseCameraTarget(units, 1, 2, true, true)?.id).toBe(4)
   expect(chooseCameraTarget(units, 1, 4, true, true)?.id).toBe(2)
+})
+
+
+test('camera easing is frame-rate independent and guards invalid deltas', () => {
+  const half = cameraBlend(50, 100, false), full = cameraBlend(100, 100, false)
+  expect(Math.abs((1 - half) ** 2 - (1 - full))).toBeLessThan(1e-12)
+  expect(cameraBlend(10000, 100, false)).toBe(full)
+  expect(cameraBlend(-1, 100, false)).toBe(0)
+  expect(cameraBlend(NaN, 100, false)).toBe(0)
+  expect(cameraBlend(16, 0.1, false)).toBe(1)
+  expect(cameraBlend(16, 100, true)).toBe(1)
 })

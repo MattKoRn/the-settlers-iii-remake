@@ -3,6 +3,13 @@ import type { Settler } from './engine/state'
 export const CAMERA_TOUR_MS = 12000
 export const CAMERA_MANUAL_SUBJECT_MS = 10000
 
+/** Frame-rate independent camera easing, bounded across tab stalls. */
+export function cameraBlend(delta: number, distance: number, reduced: boolean): number {
+  if (reduced || distance < 0.5) return 1
+  if (!Number.isFinite(delta) || delta <= 0) return 0
+  return -Math.expm1(-Math.min(delta, 100) / 450)
+}
+
 function rank(s: Settler, player: number): number {
   if (s.owner !== player || s.inside || s.action === 'inside' || s.soldier?.treatment) return 0
   const soldier = s.soldier
