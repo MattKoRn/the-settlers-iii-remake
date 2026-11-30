@@ -295,3 +295,14 @@ test('rival difficulty is persisted and scales deterministic upgrades without ch
   const easy = computerLevels(levels, 2, 2, 'relaxed'), hard = computerLevels(levels, 2, 2, 'challenging')
   expect(BigInt(hard['swordsman:attack']!) > BigInt(easy['swordsman:attack']!)).toBe(true)
 })
+
+
+test('offline remainder stays exact across fractional millisecond boundaries', () => {
+  const store = device(), p = new Progression(store, 1000, () => 0)
+  p.resume(600999)
+  expect(p.snapshot().nextOfflineSeconds).toBe(1)
+  expect(total(p.view.levels)).toBe(0n)
+  p.resume(601000)
+  expect(total(p.view.levels)).toBe(1n)
+  expect(p.snapshot().nextOfflineSeconds).toBe(600)
+})

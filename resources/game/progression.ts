@@ -174,9 +174,10 @@ export class Progression {
     const seconds = Math.max(0, (now - this.seen) / 1000)
     if (seconds > 0) {
       // Work in milliseconds to avoid floating-point drift across fractional tab switches.
-      const accrued = (Math.round(seconds * 1000) + Math.round(this.offlineRemainder * 1000)) / 1000
-      const complete = Math.floor(accrued / DROP_SECONDS) * DROP_SECONDS
-      this.offlineRemainder = accrued - complete
+      const accrued = BigInt(now - this.seen) + BigInt(Math.round(this.offlineRemainder * 1000))
+      const interval = BigInt(DROP_SECONDS * 1000)
+      const complete = Number(accrued / interval) * DROP_SECONDS
+      this.offlineRemainder = Number(accrued % interval) / 1000
       const drops = this.offlineDrops(complete)
       // Brief tab switches should not block play with an empty modal.
       const unreported = (Math.round(this.unreportedSeconds * 1000) + Math.round(seconds * 1000)) / 1000
@@ -289,7 +290,7 @@ export function computerLevels(levels: Levels, seed: number, player: number, dif
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
     const denominator = BigInt(groups[u.tab].length * 100)
     // Scale the same seeded stat without changing standard-profile results.
-    const n = (totals[u.tab] * percent * BigInt(RIVAL_LEVEL_PERCENT[difficulty]) + (BigInt(state) % denominator) * 100n) / (denominator * 100n)
+    const n = (totals[u.tab] * percent * BigInt(RIVAL_LEVEL_PERCENT[rivalDifficulty(difficulty)]) + (BigInt(state) % denominator) * 100n) / (denominator * 100n)
     result[u.id] = (u.cap !== null && n > BigInt(u.cap) ? BigInt(u.cap) : n).toString()
   }
   return result

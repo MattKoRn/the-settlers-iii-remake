@@ -322,7 +322,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   // Select the lowest rank, with a stable profession order for equal ranks.
   const faith = view.religion
   if (faith && faith.next !== null && faith.manna >= faith.next) {
-    const classes = Object.entries(faith.ranks).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    const classes = Object.entries(faith.ranks).filter(([, rank]) => rank < 3).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     if (classes.length) orders.push({ type: 'promote', profession: classes[0]![0] })
   }
   const mine = view.settlers.filter(s => s.owner === o.player && s.rank !== undefined)
@@ -524,10 +524,12 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...housing, ...policy]
       for (const want of ordered as Want[]) {
         if (!o.rules.buildings.some(rule => rule.id === want.building) || have(want.building) >= want.count || (want.when && !want.when(o, have))) continue
+        // An unaffordable building cannot be placed this cadence; don't scan
+        // the entire city or claim new land for it until its budget recovers.
+        if (!canFund(want.building)) continue
         const anchors = want.near(o)
         const site = placeNear(o, want.building, anchors)
         if (site) {
-          if (!canFund(want.building)) continue
           orders.push({ type: 'build', building: want.building, ...site }); break
         }
         // Recovery: a needed resource lies outside the border, so push the border toward it with a tower.

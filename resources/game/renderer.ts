@@ -267,7 +267,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     ctx!.imageSmoothingEnabled = camera.zoom < 1
     if (xbrz && ctx!.imageSmoothingEnabled) ctx!.imageSmoothingQuality = 'high'
     // Terrain chunks are rebuilt when terrain, territory or sight changes.
-    const signature = `${state.navigation}:${Math.floor(state.tick / rules.visibility.interval)}`
+    const signature = `${state.navigation}:${Math.floor(state.tick / rules.visibility.interval)}:${state.mission?.fired.length ?? 0}`
     // Mission reveals can update remembered height between ordinary fog
     // passes. Keep bounds conservative until a dedicated geometry revision
     // exists; navigation alone does not account for every perception change.
@@ -331,7 +331,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       ctx!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
       // Preserve reference pixels in original mode. In enhanced mode,
       // smooth terrain minification to reduce shimmering while zoomed out.
-      ctx!.imageSmoothingEnabled = !!xbrz && z < 1
+      ctx!.imageSmoothingEnabled = !!xbrz && (z < 1 || z > chunkScale)
       if (ctx!.imageSmoothingEnabled) ctx!.imageSmoothingQuality = 'high'
       ctx!.drawImage(terrainFrame, 0, 0, right - left, bottom - top, camera.x + left / chunkScale * z, camera.y + top / chunkScale * z, (right - left) / chunkScale * z, (bottom - top) / chunkScale * z)
       ctx!.restore()

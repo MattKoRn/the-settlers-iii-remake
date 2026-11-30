@@ -124,7 +124,7 @@ export function startMission(definition: MissionDefinition, players: number): Mi
   }
 }
 
-function holds(ctx: Context, mission: MissionState, c: Condition): boolean {
+function holds(ctx: Context, mission: MissionState, c: Condition, defeated: Map<number, boolean>): boolean {
   const { state } = ctx
   switch (c.kind) {
     case 'tick-at-least': return state.tick >= c.tick
@@ -138,12 +138,21 @@ function holds(ctx: Context, mission: MissionState, c: Condition): boolean {
     case 'population-at-least': return [...state.settlers.values()].filter(s => s.owner === c.player).length >= c.count
     case 'territory-at-least': { let n = 0; for (const o of state.map.owner) if (o === c.player) n++; return n >= c.tiles }
     case 'tile-owned': return state.map.owner[c.y * state.map.width + c.x] === c.player
-    case 'player-defeated': return ![...state.buildings.values()].some(b => b.owner === c.player && ctx.building.get(b.type)?.military && b.phase === 'active')
+    case 'player-defeated': {
+      // Current mission actions cannot change military buildings. Reuse this
+      // answer across every rival's victory trigger during the same pass.
+      const known = defeated.get(c.player)
+      if (known !== undefined) return known
+      let result = true
+      for (const b of state.buildings.values()) if (b.owner === c.player && ctx.building.get(b.type)?.military && b.phase === 'active') { result = false; break }
+      defeated.set(c.player, result)
+      return result
+    }
     case 'trigger-fired': return mission.fired.includes(c.trigger)
     case 'objective-complete': return mission.objectives[c.objective] === 'complete'
-    case 'all': return c.of.every(child => holds(ctx, mission, child))
-    case 'any': return c.of.some(child => holds(ctx, mission, child))
-    case 'not': return !holds(ctx, mission, c.of)
+    case 'all': return c.of.every(child => holds(ctx, mission, child, defeated))
+    case 'any': return c.of.some(child => holds(ctx, mission, child, defeated))
+    case 'not': return !holds(ctx, mission, c.of, defeated)
   }
 }
 
@@ -170,9 +179,10 @@ function perform(ctx: Context, mission: MissionState, a: Action): void {
 export function advanceMission(ctx: Context): void {
   const mission = ctx.state.mission
   if (!mission || ctx.state.tick % MISSION_LIMITS.interval !== 0) return
+  const defeated = new Map<number, boolean>()
   for (const t of mission.definition.triggers) {
     if (!t.repeat && mission.fired.includes(t.id)) continue
-    if (!holds(ctx, mission, t.when)) continue
+    if (!holds(ctx, mission, t.when, defeated)) continue
     if (!mission.fired.includes(t.id)) mission.fired.push(t.id)
     for (const a of t.then) perform(ctx, mission, a)
   }

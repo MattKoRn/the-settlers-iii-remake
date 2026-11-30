@@ -218,3 +218,18 @@ test('incomplete original scenarios are not silently replaced by default starts'
   const asset = { ...original, input: { ...original.input, settlers: [{ player: 2, referenceName: 'BEARER', x: 24, y: 24 }] } }
   expect(() => createOriginalSandbox(asset, 2)).toThrow('incomplete or unsupported')
 })
+
+
+test('mixed original landscapes can be explicitly adapted without claiming original scenario fidelity', () => {
+  const asset = originalFixture()
+  asset.input.players[1]!.civilization = 1
+  expect(() => createOriginalSandbox(asset, 2)).toThrow('Mixed-civilization')
+  const { session, generatedStarts } = createOriginalSandbox(asset, 2, 'landscape', 'amazon', 1)
+  expect(generatedStarts).toBe(true)
+  expect(session.identity.content.id).toBe('gold-map-landscape-v2:amazon:5-2')
+  expect(session.state.players.map(p => p.civilization)).toEqual(['amazon', 'amazon'])
+  expect(session.view(1).mission?.objectives[0]?.id).toBe('eliminate-rivals')
+  const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+  expect(copy.checksum()).toBe(session.checksum())
+  copy.dispose(); session.dispose()
+})

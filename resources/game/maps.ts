@@ -16,6 +16,11 @@ export function originalMapFaction(civilizations?: readonly number[], preferred:
   return fixed.length ? factions[fixed[0]!] ?? null : factions.includes(preferred) ? preferred : null
 }
 
+export function landscapeCandidate(entry: GoldMapEntry): boolean {
+  const civs = entry.civilizations
+  return entry.asset !== null && !!civs && civs.length >= 1 && civs.length <= 20 && civs.every(civ => [0, 1, 2, 3, 255].includes(civ))
+}
+
 export function sandboxCandidate(entry: GoldMapEntry): boolean {
   return entry.asset !== null && originalMapFaction(entry.civilizations) !== null
 }

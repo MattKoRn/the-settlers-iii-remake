@@ -77,9 +77,14 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
  * Uses one matching civilization engineering profile, never the original mission script. */
-export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number, generatedStarts: boolean } {
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' | 'landscape' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number, generatedStarts: boolean } {
   validateMapSeed(seed)
-  const input = asset.input
+  const landscapeOnly = objectives === 'landscape'
+  const source = asset.input
+  // A deliberately separate terrain rematch: no original scenario entities,
+  // stocks, teams or scripts survive this opt-in adaptation.
+  if (landscapeOnly && !source.players.every(player => [0, 1, 2, 3, 255].includes(player.civilization))) throw new Error('Unsupported original player civilization.')
+  const input = landscapeOnly ? { ...source, players: source.players.map(player => ({ ...player, civilization: 255 })), buildings: [], settlers: [], stacks: [] } : source
   const faction = originalMapFaction(input.players.map(player => player.civilization), preferredFaction)
   if (!faction) throw new Error('This sandbox supports one to twenty players of a single civilization or free choice. Mixed-civilization maps are not ready.')
   const fixed = ['roman', 'egyptian', 'asian', 'amazon'].indexOf(faction)
@@ -107,8 +112,8 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   })
   if (generatedStarts && objectives !== true && players.some((player, i) => players.slice(0, i).some(other => Math.max(Math.abs(player.start.x - other.start.x), Math.abs(player.start.y - other.start.y)) < 30))) throw new Error('Original starting seats are too close for remake settlements.')
   let mission: MissionDefinition | undefined
-  if (objectives === 'conquest') mission = goldElimination(players.length)
-  else if (objectives) {
+  if (objectives === 'conquest' || (landscapeOnly && players.length > 1)) mission = goldElimination(players.length)
+  else if (objectives === true) {
     if (!asset.victory) throw new Error('No decoded victory records are available for this map. Choose sandbox mode instead.')
     // Numeric IDs follow the pinned original stack enumeration.
     const goods = ['', 'plank', 'stone', 'log', 'bread', 'coal', 'goldore', 'ironore', 'fish', 'grain', 'gold', 'iron', 'shovel', 'hammer', 'axe', 'pickaxe', 'saw', 'fishingrod', 'sword', 'bow', 'spear', 'wine', 'flour', 'pig', 'meat', 'sulfur', 'water', 'rice', 'gems', 'keg', '', '', 'scythe', 'liquor', 'mead', 'honey']
@@ -119,7 +124,7 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     if (translated.unsupported.length || !translated.definition.objectives.length) throw new Error('Original objectives are not fully translatable: ' + (translated.unsupported.join('; ') || 'no supported goals') + '. Choose sandbox mode instead.')
     mission = translated.definition
   }
-  const mode = objectives === 'conquest' ? 'conquest' : objectives ? 'objectives' : 'sandbox'
+  const mode = landscapeOnly ? 'landscape' : objectives === 'conquest' ? 'conquest' : objectives ? 'objectives' : 'sandbox'
   const id = faction === 'roman' ? `gold-map-${mode}-v1:${selectedSlots.join('-')}` : `gold-map-${mode}-v2:${faction}:${selectedSlots.join('-')}`
   const session = createSession({ rules: profile, map: world.map, seed, players, piles: world.piles, ...(mission ? { mission } : {}),
     content: { id, digest: asset.source.sha256 } })
@@ -127,7 +132,7 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     session.dispose()
     throw new Error('This original map has starting entities that cannot be placed by the current engine. The previous settlement has not been replaced.')
   }
-  if (objectives === 'conquest' && players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1 && b.phase === 'active' && session.context.building.get(b.type)?.military))) {
+  if ((objectives === 'conquest' || landscapeOnly) && players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1 && b.phase === 'active' && session.context.building.get(b.type)?.military))) {
     session.dispose()
     throw new Error('Conquest requires every player to start with a completed military building. Choose sandbox mode instead.')
   }

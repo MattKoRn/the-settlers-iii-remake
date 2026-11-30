@@ -215,7 +215,7 @@ export type Snapshot = ReturnType<typeof snapshot>
 export type Game = ReturnType<typeof mountGame>
 
 export type Landscape = 'generated' | 'tutorial' | 'rival' | 'amazons'
-export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-conquest-') ? 'Original map conquest' : session?.identity.content.id.startsWith('gold-map-objectives-') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
+export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-landscape-') ? 'Original landscape rematch' : session?.identity.content.id.startsWith('gold-map-conquest-') ? 'Original map conquest' : session?.identity.content.id.startsWith('gold-map-objectives-') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
 
 function generatedSeed(session: Session): number | null {
   const { id, digest } = session.identity.content
@@ -355,7 +355,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick
       value.progress.autoAdvice = progress.view.autoPlay && !value.progress.manualOverride ? (session?.state.mission?.outcome[me] === 'won' ? 'Victory — automation complete' : session?.state.mission?.outcome[me] === 'lost' ? 'Defeat — automation stopped' : ownAI?.diagnosis[0]?.detail ?? 'Developing settlement') : ''
       const focus = cameraFocusId === null ? undefined : session?.state.settlers.get(cameraFocusId)
-      value.progress.cameraSubject = !progress.view.autoCamera ? '' : performance.now() < cameraHoldUntil ? 'Manual control' : focus && focus.owner === me && !focus.inside && focus.action !== 'inside' && !focus.soldier?.treatment ? focus.profession.replace(/-/g, ' ') : 'Settlement'
+      value.progress.cameraSubject = !progress.view.autoCamera ? '' : performance.now() < cameraHoldUntil ? 'Manual control' : focus && focus.owner === me && !focus.inside && focus.action !== 'inside' && !focus.soldier?.treatment ? focus.profession.replace(/-/g, ' ') + (performance.now() < cameraPinnedUntil ? ' (pinned)' : '') : 'Settlement'
     }
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
     update(value)
@@ -905,10 +905,14 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       // Interaction and resize still redraw immediately; periodic repaint
       // also detects a lost WebGL context even while the game is paused.
       const { x, y, zoom } = renderer.camera
-      const key = JSON.stringify([session.state.tick, x, y, zoom, canvas.width, canvas.height, assetsReady, wasFiltered, reduced, cursor, tool, selected, marked, band])
+      // A running simulation paints every frame anyway; serialize only static
+      // scenes where the key can actually avoid a render.
       const now = performance.now()
-      if ((speed === 0 || modal()) && key === lastPaintKey && now - lastPaintAt < 250) return
-      lastPaintKey = key; lastPaintAt = now
+      if (speed === 0 || modal()) {
+        const key = JSON.stringify([session.state.tick, x, y, zoom, canvas.width, canvas.height, assetsReady, wasFiltered, reduced, cursor, tool, selected, marked, band])
+        if (key === lastPaintKey && now - lastPaintAt < 250) return
+        lastPaintKey = key; lastPaintAt = now
+      } else lastPaintKey = ''
       const placement = tool && cursor && session.context.building.has(tool) ? session.placement(me, tool, cursor.x, cursor.y) : null
       renderer.draw(session, { player: me, cursor, tool, selected, time: elapsed, reduceMotion: reduced, placement, marked: new Set(marked), band })
       if (wasFiltered && !renderer.xbrzEnabled()) report('xBRZ is unavailable at this display size or GPU state. Original graphics restored.')
@@ -1025,7 +1029,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       setupOpen = open || !session
       emit()
     },
-    async restartGoldMap(assetId: string, requestedSeed?: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0) {
+    async restartGoldMap(assetId: string, requestedSeed?: number, objectives: boolean | 'conquest' | 'landscape' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0) {
       if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.length) throw new Error('Original map sandbox is not ready.')
       const entry = goldMaps.find(map => map.asset === assetId)
       if (!entry) throw new Error('Choose a converted original map.')
@@ -1033,12 +1037,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (disposed) return
       if (asset.source.sha256 !== entry.sha256 || asset.source.path !== entry.path) throw new Error('Original map catalog and data do not match. Re-import the assets.')
       const seed = requestedSeed === undefined ? Number.parseInt(entry.sha256.slice(0, 8), 16) : validateMapSeed(requestedSeed)
-      const faction = originalMapFaction(asset.input.players.map(player => player.civilization), preferredFaction)
+      const faction = objectives === 'landscape' ? preferredFaction : originalMapFaction(asset.input.players.map(player => player.civilization), preferredFaction)
       if (!faction) throw new Error('This map needs a supported single civilization and one to twenty players.')
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives, preferredFaction, humanSeat)
       adopt(result.session); originalBriefing = asset.briefing ?? null; setupOpen = false; speed = 1
-      report(`${objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.generatedStarts ? 'Remake starting settlements. ' : ''}${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
+      report(`${objectives === 'landscape' ? 'Original landscape rematch (scenario entities replaced)' : objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.generatedStarts ? 'Remake starting settlements. ' : ''}${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()
     },
     async restartGold(setup: GoldGameSetup) {
