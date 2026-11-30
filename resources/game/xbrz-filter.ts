@@ -4,6 +4,7 @@ import { XBRZ_VERTEX_SHADER, XBRZ_FRAG_2X } from './xbrz-shaders'
 // The GPU-only presentation layer never participates in input or simulation.
 export const XBRZ_PREFERENCE = 'settlers3:graphics:xbrz'
 const MAX_OUTPUT_PIXELS = 16_777_216
+export const MAX_XBRZ_INPUT_PIXELS = MAX_OUTPUT_PIXELS / 4
 
 export function createXbrzFilter(source: HTMLCanvasElement) {
   const output = source.ownerDocument.createElement('canvas')
@@ -13,7 +14,12 @@ export function createXbrzFilter(source: HTMLCanvasElement) {
   const gl = output.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false })
   if (!gl) throw new Error('WebGL2 is unavailable')
   const program = gl.createProgram(), texture = gl.createTexture(), buffer = gl.createBuffer()
-  if (!program || !texture || !buffer) throw new Error('Could not allocate xBRZ graphics resources')
+  if (!program || !texture || !buffer) {
+    if (program) gl.deleteProgram(program)
+    if (texture) gl.deleteTexture(texture)
+    if (buffer) gl.deleteBuffer(buffer)
+    throw new Error('Could not allocate xBRZ graphics resources')
+  }
   const shaders: WebGLShader[] = []
   let disposed = false, lost = false, inputWidth = 0, inputHeight = 0
   const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number

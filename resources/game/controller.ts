@@ -794,10 +794,6 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   }
   const resize = new ResizeObserver(() => { renderer.resize() }); resize.observe(canvas)
   const clock = useAnimationFrame(delta => {
-    if (progress && !profileHidden) {
-      progressHeartbeat += delta
-      if (progressHeartbeat >= 10000) { progressHeartbeat = 0; progress.save() }
-    }
     if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
     if (session && ready && assetsReady && speed > 0 && !modal() && !profileHidden) {
       progress?.activeTime(Math.min(delta, 1000) / 1000)
@@ -826,6 +822,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (sinceMinimap >= (session.state.map.width * session.state.map.height > 65536 ? 1000 : 500)) { sinceMinimap = 0; drawOverview() }
       if (sinceSave >= 30000) { sinceSave = 0; void persist() }
     }
+    // Persist after this frame's earned time, not before it.
+    if (progress && !profileHidden) {
+      progressHeartbeat += delta
+      if (progressHeartbeat >= 10000) { progressHeartbeat %= 10000; progress.save() }
+    }
     if (session && !profileHidden) {
       if (progress?.view.autoCamera && speed > 0 && !modal() && !profileHidden && !pointer && !tool && performance.now() >= cameraHoldUntil) {
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
@@ -838,7 +839,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
           for (const s of session.state.settlers.values()) {
             if (s.owner !== me || s.inside) continue
             const soldier = s.soldier
-            const rank = soldier?.treatment ? 0 : soldier && (soldier.attack > 0 || soldier.cooldown > 0) ? 4 : soldier && soldier.order >= 0 ? 3 : soldier ? 2 : s.action === 'walking' || s.action === 'working' ? 1 : 0
+            const rank = soldier?.treatment ? 0 : soldier && (soldier.attack > 0 || soldier.cooldown > 0) ? 4 : soldier && (soldier.order >= 0 || s.action === 'walking') ? 3 : s.action === 'walking' || s.action === 'working' ? 2 : soldier ? 1 : 0
             if (rank > 0 && (rank > best || (rank === best && s.id === cameraFocusId))) { best = rank; candidate = s }
           }
           tracked = candidate

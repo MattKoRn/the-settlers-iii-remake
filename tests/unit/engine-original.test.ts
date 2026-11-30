@@ -63,3 +63,12 @@ describe('worlds from original maps', () => {
     expect(older.diagnostics).toMatchObject({ 'settler SWORDSMAN_L1 not represented': 1, 'garrisoned pikeman not in the roman-engineering profile': 2 })
   })
 })
+
+
+test('direct original-map imports reject truncated layers and duplicate supported slots', () => {
+  const size = 32, bytes = new Uint8Array(size * size), area = { size, elevation: bytes, landscape: new Uint8Array(size * size).fill(16), objects: bytes, resourceType: bytes, resourceAmount: bytes }
+  const player = { index: 0, civilization: 0, startX: 15, startY: 15, name: 'Rome' }
+  const input = { area, players: [player], settlers: [], buildings: [], stacks: [] }
+  expect(() => worldFromOriginal(rules, { ...input, area: { ...area, elevation: new Uint8Array(1) } })).toThrow('Invalid original map layer length')
+  expect(() => worldFromOriginal(rules, { ...input, players: [player, player] })).toThrow('Invalid original player slots')
+})

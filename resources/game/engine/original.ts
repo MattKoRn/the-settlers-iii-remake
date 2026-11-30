@@ -2,7 +2,7 @@ import type { RulesProfile } from './rules'
 import type { PlayerScenario, PlayerSetup, ScenarioPile } from './session'
 import type { MapState } from './state'
 import { holdsResource } from './landscapes'
-import { emptyMap } from './map'
+import { emptyMap, MAX_MAP_SIZE } from './map'
 
 // Turns a decoded original map into an engine world. Class mappings follow the
 // pinned reference remake's OriginalLandscape, EOriginalMapObjectType and
@@ -73,7 +73,14 @@ export interface OriginalWorld { map: MapState, players: PlayerSetup[], piles: S
 export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, extendedGold = false, fixed = ROMAN): OriginalWorld {
   const civilization = (['roman', 'egyptian', 'asian', 'amazon'] as const)[fixed]
   if (!civilization || (fixed !== ROMAN && (!extendedGold || rules.id !== `${civilization}-engineering`))) throw new Error('Original map civilization and rules do not match.')
-  const size = input.area.size, map = emptyMap(size, size), diagnostics: Record<string, number> = {}
+  const { area } = input, { size } = area
+  if (!Number.isInteger(size) || size < 8 || size > MAX_MAP_SIZE) throw new RangeError('Invalid original map dimensions')
+  for (const layer of [area.elevation, area.landscape, area.objects, area.resourceType, area.resourceAmount]) {
+    if (layer.length !== size * size) throw new Error('Invalid original map layer length')
+  }
+  // Direct engine imports must enforce the same supported-slot contract as map setup.
+  originalPlayerSlots(input.players, fixed)
+  const map = emptyMap(size, size), diagnostics: Record<string, number> = {}
   const note = (key: string, n = 1): void => { diagnostics[key] = (diagnostics[key] ?? 0) + n }
   const terrain = new Map<number, number>()
   const sourceCatalog = rules.terrain.some(t => t.landscape)

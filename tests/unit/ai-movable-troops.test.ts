@@ -121,3 +121,11 @@ test('an existing assault is not reset every decision', () => {
   expect(s.state.results.at(-1)).toMatchObject({ ok: true })
   expect(ai.decide(observe(s, 1)).some(order => order.type === 'attack')).toBe(false)
 })
+
+
+test('an assault threshold excludes the soldiers required to keep garrisons occupied', () => {
+  const { s } = frontier(2, 'building')
+  const o = observe(s, 1)
+  expect(o.view.buildings.some(b => b.owner === 2)).toBe(true)
+  expect(economicAI(1, { military: { ...policy, attackAt: 2 } }).decide(o).some(order => order.type === 'attack')).toBe(false)
+})

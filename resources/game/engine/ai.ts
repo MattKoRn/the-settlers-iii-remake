@@ -77,6 +77,7 @@ const holdings = (o: Observation): Point[] => { const sites = o.view.buildings.f
 function find(o: Observation, test: (t: number) => boolean, limit = 6, options: { near?: Point, neutral?: boolean, preferOwned?: boolean } = {}): Point[] {
   const center = options.near ?? home(o)[0]
   if (!center) return []
+  if (limit <= 0) return []
   const found: Point[] = []
   const ownership = (p: Point): number => Number(o.view.owner[indexOf(o, p.x, p.y)] !== o.player)
   const compare = (a: Point, b: Point): number => (options.preferOwned ? ownership(a) - ownership(b) : 0) || distance(a, center) - distance(b, center) || a.y - b.y || a.x - b.x
@@ -86,9 +87,16 @@ function find(o: Observation, test: (t: number) => boolean, limit = 6, options: 
     if (!o.explored(t) || (o.view.owner[t] !== o.player && !(options.neutral && o.view.owner[t] === 0)) || !test(t)) continue
     const point = { x: t % o.width, y: Math.floor(t / o.width) }
     if (limit === 1) { if (!nearest || compare(point, nearest) < 0) nearest = point }
-    else found.push(point)
+    else {
+      // Keep only the requested best candidates, in the same deterministic order.
+      if (found.length === limit && compare(point, found[found.length - 1]!) >= 0) continue
+      let i = found.length
+      while (i > 0 && compare(point, found[i - 1]!) < 0) i--
+      found.splice(i, 0, point)
+      if (found.length > limit) found.pop()
+    }
   }
-  return limit === 1 ? nearest ? [nearest] : [] : found.sort(compare).slice(0, limit)
+  return limit === 1 ? nearest ? [nearest] : [] : found
 }
 const signs = (o: Observation, good: string): Point[] => o.view.signs.filter(s => s.good === good && s.amount > 0 && o.view.owner[s.tile] === o.player).map(s => ({ x: s.tile % o.width, y: Math.floor(s.tile / o.width) }))
 
@@ -322,8 +330,10 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   const rules = new Map(o.rules.buildings.map(b => [b.id, b]))
   const targets = view.buildings.filter(b => b.owner !== o.player && b.phase === 'active' && rules.get(b.type)?.garrison)
     .sort((a, b) => distance(a, center) - distance(b, center) || a.id - b.id)
-  if (targets.length && mine.length >= policy.attackAt) {
-    const targetIds = new Set(targets.map(b => b.id))
+  const targetIds = new Set(targets.map(b => b.id))
+  // Count deployable troops, not indispensable guards or patients. Reinforce an
+  // existing assault even if casualties have reduced the army below the threshold.
+  if (targets.length && (movable.length >= policy.attackAt || movable.some(s => targetIds.has(o.soldierOrders?.get(s.id)?.attack ?? 0)))) {
     // Keep an existing visible assault; resetting an order every decision
     // discards the soldier's path and can prevent a long march from completing.
     const already = movable.filter(s => targetIds.has(o.soldierOrders?.get(s.id)?.attack ?? 0))
@@ -336,7 +346,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
     const readyIds = new Set(ready.map(s => s.id))
     const available = movable.filter(s => s.inside || readyIds.has(s.id)).sort((a, b) => Number(!readyIds.has(a.id)) - Number(!readyIds.has(b.id)) || a.id - b.id)
     if (!available.length) return orders
-    const party = available.slice(0, mine.length >= policy.attackAt ? Math.max(1, Math.min(available.length, policy.scoutParty ?? 1)) : 1)
+    const party = available.slice(0, movable.length >= policy.attackAt ? Math.max(1, Math.min(available.length, policy.scoutParty ?? 1)) : 1)
     const unknownOnRay = ([dx, dy]: readonly [number, number]): Point | null => {
       for (let step = 1; step < Math.max(o.width, o.height); step++) {
         const x = center.x + dx * step, y = center.y + dy * step
@@ -355,7 +365,12 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
     for (const candidate of available) {
       if (!frontier.length || checked.some(region => region.has(at(candidate)))) continue
       const region = o.reachable(candidate.id)
-      const target = frontier.filter(p => region.has(p.tile) && p.tile !== at(candidate)).sort((a, b) => distance(a, ray ?? center) - distance(b, ray ?? center) || distance(a, candidate) - distance(b, candidate) || a.tile - b.tile)[0]
+      const origin = at(candidate), direction = ray ?? center
+      let target: typeof frontier[number] | undefined
+      for (const p of frontier) {
+        if (p.tile === origin || !region.has(p.tile)) continue
+        if (!target || (distance(p, direction) - distance(target, direction) || distance(p, candidate) - distance(target, candidate) || p.tile - target.tile) < 0) target = p
+      }
       if (target) {
         const escort = party.filter(s => region.has(at(s)))
         const soldiers = [candidate.id, ...escort.filter(s => s.id !== candidate.id).map(s => s.id)].slice(0, party.length)

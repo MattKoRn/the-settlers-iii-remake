@@ -173,7 +173,13 @@ export class Progression {
     this.save(now)
   }
   dismiss(): void { this.view.offline = null; this.save() }
-  activeTime(seconds: number): void { if (seconds > 0 && Number.isFinite(seconds)) this.active = Math.min(Number.MAX_SAFE_INTEGER, this.active + seconds) }
+  activeTime(seconds: number): void {
+    if (seconds <= 0 || !Number.isFinite(seconds)) return
+    this.active = Math.min(Number.MAX_SAFE_INTEGER, this.active + seconds)
+    // Frame-duration additions can land a fraction of a microsecond below an earned interval.
+    const boundary = Math.round(this.active / DROP_SECONDS) * DROP_SECONDS
+    if (Math.abs(this.active - boundary) < 1e-7) this.active = boundary
+  }
 
   private eligible(): Upgrade[] { return UPGRADES.filter(u => u.cap === null || level(this.view.levels, u.id) < BigInt(u.cap)) }
   private award(u: Upgrade, amount: bigint, drops: Levels): void {
@@ -184,6 +190,7 @@ export class Progression {
     drops[u.id] = (level(drops, u.id) + gained).toString()
   }
   private roll(drops: Levels, choices = this.eligible()): void {
+    if (!choices.length) return
     const sample = this.rng()
     const item = choices[Math.max(0, Math.min(choices.length - 1, Math.floor((Number.isFinite(sample) ? sample : 0) * choices.length)))]
     if (item) {
@@ -211,12 +218,18 @@ export class Progression {
     if (seconds === 0) return {}
     const expected = seconds / DROP_SECONDS
     const whole = Math.floor(expected)
-    let count = whole + (this.rng() < expected - whole ? 1 : 0)
+    const fraction = expected - whole
+    let count = whole
+    if (fraction > 0) {
+      const sample = this.rng()
+      if (Number.isFinite(sample) && Math.max(0, Math.min(1, sample)) < fraction) count++
+    }
     const drops: Levels = {}
     // Keep long offline claims proportional to the complete elapsed duration. For very large counts,
     // distribute bulk shares first; random individual rolls preserve the remainder and capped redistribution.
     while (count > 1000) {
       const choices = this.eligible()
+      if (!choices.length) break
       const share = Math.floor(count / choices.length)
       if (share < 1) break
       for (const u of choices) {

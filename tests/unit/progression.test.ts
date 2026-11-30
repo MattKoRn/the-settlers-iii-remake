@@ -176,3 +176,18 @@ test('an invalid profile container is not silently overwritten', () => {
   expect(p.view.error).toContain('could not be read')
   expect(store.getItem(PROFILE_KEY)).toBe('[]')
 })
+
+
+test('fractional frame durations unlock an earned active interval', () => {
+  const p = new Progression(device(), 1000, () => 0)
+  for (let frame = 0; frame < 36000; frame++) p.activeTime(1 / 60)
+  expect(p.snapshot().banked).toBe(1)
+  expect(p.kill()).not.toBeNull()
+  expect(p.snapshot().banked).toBe(0)
+})
+
+test('invalid random samples cannot create a fractional offline reward', () => {
+  const p = new Progression(device(), 1000, () => -Infinity)
+  expect(total(p.offlineDrops(599))).toBe(0n)
+  expect(total(p.offlineDrops(600))).toBe(1n)
+})
