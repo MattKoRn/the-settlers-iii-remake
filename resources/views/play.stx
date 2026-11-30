@@ -228,6 +228,7 @@ onDestroy(() => game?.dispose())
           <span :if="view().progress.banked > 0" class="guide-note" title="Earned permanent upgrade rewards">{{ formatNumber(view().progress.banked) }} ready</span>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoCamera" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.autoCamera ? 'On' : 'Off' }}</button>
           <span :if="view().progress.cameraSubject" class="guide-note">Following: {{ view().progress.cameraSubject }}</span>
+          <button :if="view().progress.autoCamera" type="button" class="map-button" :aria-pressed="view().progress.cameraTour" @click="game?.toggleCameraTour()" title="Switch between rotating active subjects and retaining the current subject">{{ view().progress.cameraTour ? 'Tour' : 'Follow' }}</button>
           <button :if="view().progress.autoCamera" type="button" class="map-button" :disabled="!view().ready" @click="game?.nextCameraSubject()" title="Switch to another equally interesting unit">Next view</button>
           <button :if="view().progress.autoCamera" type="button" class="map-button" :disabled="!view().ready" @click="game?.homeCamera()" title="Return to your settlement and briefly hold automatic camera">Home view</button>
         </div>

@@ -199,7 +199,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const mask = body?.torso ? atlas!.frames.get(body.torso)?.find(mask => mask.frame === body.frame) : null
     if (mask) {
       const source = clothing(mask, playerSlots[item.owner - 1]!)
-      if (source) ctx!.drawImage(source, camera.x + (item.view.x + mask.offsetX) * camera.zoom, camera.y + (item.view.y + mask.offsetY) * camera.zoom, mask.width * camera.zoom, mask.height * camera.zoom)
+      if (source) {
+        const smooth = ctx!.imageSmoothingEnabled
+        if (xbrz && camera.zoom >= 1.5) { ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'medium' }
+        ctx!.drawImage(source, camera.x + (item.view.x + mask.offsetX) * camera.zoom, camera.y + (item.view.y + mask.offsetY) * camera.zoom, mask.width * camera.zoom, mask.height * camera.zoom)
+        ctx!.imageSmoothingEnabled = smooth
+      }
     }
     // The reference gives opaque body pixels precedence over the mask.
     sprite(item.sprite, item.view, index)

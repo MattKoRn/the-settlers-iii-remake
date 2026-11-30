@@ -865,7 +865,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         let tracked = cameraFocusId === null ? undefined : session.state.settlers.get(cameraFocusId)
         if (now >= cameraRecheck || (tracked && (tracked.inside || tracked.action === 'inside' || tracked.soldier?.treatment || tracked.owner !== me)) || (cameraFocusId !== null && !tracked)) {
           cameraRecheck = now + 250
-          const rotate = cameraTourAt > 0 && now >= cameraTourAt && !reduceMotion()
+          const rotate = progress.view.cameraTour && cameraTourAt > 0 && now >= cameraTourAt && !reduceMotion()
           tracked = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, rotate)
           const nextFocus = tracked?.id ?? null
           if (nextFocus !== cameraFocusId || rotate || !cameraTourAt) cameraTourAt = now + CAMERA_TOUR_MS
@@ -919,6 +919,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     toggleAutoClaim() {
       if (!ready || !progress || !progress.view.open || progress.view.offline) return
       progress.view.autoClaim = !progress.view.autoClaim
+      progress.save(); emit()
+    },
+    toggleCameraTour() {
+      if (!ready || !progress?.view.autoCamera || modal()) return
+      progress.view.cameraTour = !progress.view.cameraTour
+      cameraTourAt = performance.now() + CAMERA_TOUR_MS
       progress.save(); emit()
     },
     homeCamera() {

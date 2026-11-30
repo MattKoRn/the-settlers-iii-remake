@@ -267,11 +267,12 @@ test('auto-claim is opt-in, persists and respects the combat gate', () => {
   const store = device(), p = new Progression(store, 1000, () => 0)
   p.activeTime(1200)
   expect(p.claimAutomatically()).toBeNull()
-  p.view.autoClaim = true; p.view.autoMilitary = false
+  p.view.autoClaim = true; p.view.autoMilitary = false; p.view.cameraTour = false
   p.save(1000)
   const copy = new Progression(store, 1000, () => 0)
   expect(copy.view.autoClaim).toBe(true)
   expect(copy.view.autoMilitary).toBe(false)
+  expect(copy.view.cameraTour).toBe(false)
   copy.view.battle = true
   expect(copy.claimAutomatically()).toBeNull()
   expect(copy.snapshot().banked).toBe(2)

@@ -46,6 +46,7 @@ export interface ProgressView {
   autoMilitary: boolean
   autoClaim: boolean
   autoCamera: boolean
+  cameraTour: boolean
   cameraSubject: string
   autoAdvice: string
   battle: boolean
@@ -55,7 +56,7 @@ export interface ProgressView {
   nextOfflineSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoMilitary: true, autoClaim: false, autoCamera: false, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoMilitary: true, autoClaim: false, autoCamera: false, cameraTour: true, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -103,7 +104,7 @@ function cleanLevels(raw: unknown, cap = true): Levels {
   }
   return result
 }
-interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean, autoMilitary?: boolean, autoClaim?: boolean }
+interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, unreportedSeconds?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean, autoMilitary?: boolean, autoClaim?: boolean, cameraTour?: boolean }
 type Device = Pick<Storage, 'getItem' | 'setItem'>
 
 /** A device-local profile, independent of settlement slots and rule identities. */
@@ -127,7 +128,7 @@ export class Progression {
       this.view.levels = cleanLevels(p.levels)
       this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
-      this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true
+      this.view.autoMilitary = p.autoMilitary !== false; this.view.autoClaim = p.autoClaim === true; this.view.cameraTour = p.cameraTour !== false
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
       this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, p.active) : 0
       this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isFinite(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
@@ -147,7 +148,7 @@ export class Progression {
     this.seen = Math.max(this.seen, now)
     if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
     try {
-      const { levels, offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim } = this.view
+      const { levels, offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour } = this.view
       // Optimistic conflict detection: never overwrite a profile changed by another tab.
       // localStorage has no atomic compare-and-swap, so this is not a multi-tab lock.
       if (this.device.getItem(PROFILE_KEY) !== this.stored) {
@@ -155,7 +156,7 @@ export class Progression {
         this.view.error = 'Another game window changed the upgrade profile. This window is temporary; reload to use the saved profile.'
         return
       }
-      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim } satisfies Stored)
+      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, unreportedSeconds: this.unreportedSeconds, pending: offline, chat, autoPlay, autoCamera, autoMilitary, autoClaim, cameraTour } satisfies Stored)
       this.device.setItem(PROFILE_KEY, next)
       this.stored = next
       this.view.error = ''
