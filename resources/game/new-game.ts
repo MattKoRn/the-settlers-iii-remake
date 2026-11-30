@@ -77,7 +77,7 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
  * Uses one matching civilization engineering profile, never the original mission script. */
-export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number } {
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number, generatedStarts: boolean } {
   validateMapSeed(seed)
   const input = asset.input
   const faction = originalMapFaction(input.players.map(player => player.civilization), preferredFaction)
@@ -92,7 +92,18 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   if (!Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat >= slots.length || (objectives === true && humanSeat !== 0)) throw new RangeError('Choose a valid original player seat for this mode.')
   const order = [humanSeat, ...slots.map((_, index) => index).filter(index => index !== humanSeat)]
   const selectedSlots = order.map(index => slots[index]!)
-  const players: PlayerSetup[] = order.map((index, position) => ({ ...world.players[index]!, controller: position ? 'computer' : 'human' }))
+  // Only truly empty maps get remake starts; never substitute for unsupported scenarios.
+  const generatedStarts = input.buildings.length === 0 && input.settlers.length === 0 && input.stacks.length === 0
+  if (generatedStarts && objectives === true) throw new Error('Terrain-only maps require sandbox or conquest mode.')
+  const players: PlayerSetup[] = order.map((index, position) => {
+    const source = world.players[index]!
+    if (!generatedStarts) return { ...source, controller: position ? 'computer' : 'human' }
+    const start = findStart(profile, world.map, source.start, 10)
+    if (!start) throw new Error('An original starting seat has no suitable ground for a remake settlement.')
+    return { name: source.name, civilization: source.civilization, start, controller: position ? 'computer' : 'human',
+      settlers: slots.length > 1 ? { ...DEFAULT_START.settlers, swordsman: 4, bowman: 2 } : { ...DEFAULT_START.settlers } }
+  })
+  if (generatedStarts && players.some((player, i) => players.slice(0, i).some(other => Math.max(Math.abs(player.start.x - other.start.x), Math.abs(player.start.y - other.start.y)) < 30))) throw new Error('Original starting seats are too close for remake settlements.')
   let mission: MissionDefinition | undefined
   if (objectives === 'conquest') mission = goldElimination(players.length)
   else if (objectives) {
@@ -118,5 +129,5 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     session.dispose()
     throw new Error('Conquest requires every player to start with a completed military building. Choose sandbox mode instead.')
   }
-  return { session, warnings: Object.values(world.diagnostics).reduce((sum, count) => sum + count, 0) }
+  return { session, generatedStarts, warnings: Object.values(world.diagnostics).reduce((sum, count) => sum + count, 0) }
 }

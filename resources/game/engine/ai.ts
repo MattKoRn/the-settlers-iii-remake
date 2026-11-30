@@ -156,7 +156,7 @@ export interface Diagnosis {
   recoverable: boolean
 }
 
-const HARVESTERS = new Set(['woodcutter', 'stonecutter', 'fisher', 'coal-mine', 'iron-mine', 'gold-mine'])
+const HARVESTERS = new Set(['woodcutter', 'stonecutter', 'fisher', 'coal-mine', 'iron-mine', 'gold-mine', 'gem-mine', 'sulfur-mine'])
 /** Goods any player can hand out: loose piles, doorsteps and storage, not what sites and inputs already hold. */
 const free = (o: Observation, good: string): number => o.view.stacks.filter(st => st.owner === o.player && st.good === good && (st.role === 'ground' || st.role === 'output' || st.role === 'storage')).reduce((n, st) => n + st.amount, 0)
 
@@ -167,7 +167,7 @@ const offered = (o: Observation, good: string): number => o.view.stacks.filter(s
 function recoveryCapacity(o: Observation) {
   const mine = o.view.buildings.filter(b => b.owner === o.player)
   const people = o.view.settlers.filter(s => s.owner === o.player)
-  const births = mine.some(b => b.phase === 'active' && (b.residentsRemaining ?? 0) > 0)
+  const births = mine.some(b => b.phase === 'active' && !b.suspended && (b.residentsRemaining ?? 0) > 0)
   const staffedSmith = mine.some(b => b.phase === 'active' && b.worker && o.rules.buildings.find(r => r.id === b.type)?.workflow.kind === 'craft'
     && (o.rules.buildings.find(r => r.id === b.type)!.workflow as { choices: string[] }).choices.includes('hammer'))
   const smithProfessions = o.rules.buildings.filter(b => b.workflow.kind === 'craft' && b.workflow.choices.includes('hammer') && mine.some(m => m.type === b.id && m.phase === 'active')).map(b => b.worker)
@@ -217,7 +217,7 @@ export function diagnose(o: Observation): Diagnosis[] {
   const urgent = new Set(o.settings.urgentTools)
   for (const b of mine) {
     const shortage = b.shortage
-    if (!shortage) continue
+    if (!shortage || b.suspended) continue
     if (shortage.startsWith('tool:')) {
       // A tool lying free will be fetched; otherwise only a working smith can make one. A smith that lacks
       // its own tool cannot, so with no other smith and none lying free that building can never be staffed.

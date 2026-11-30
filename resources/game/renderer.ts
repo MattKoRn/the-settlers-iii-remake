@@ -45,6 +45,29 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
   let materials: ReturnType<typeof createTerrainMaterials> | null = null
   let playerSlots: readonly number[] = DEFAULT_PLAYER_SLOTS
+  // Isolated sprites avoid sampling neighboring packed atlas frames.
+  const isolated = new Map<AtlasFrame, HTMLCanvasElement>()
+  const ISOLATED_LIMIT = 8 * 1024 * 1024
+  let isolatedBytes = 0
+  const clearIsolated = (): void => { for (const s of isolated.values()) { s.width = 0; s.height = 0 }; isolated.clear(); isolatedBytes = 0 }
+  function isolatedFrame(f: AtlasFrame): HTMLCanvasElement | null {
+    const cached = isolated.get(f)
+    if (cached) { isolated.delete(f); isolated.set(f, cached); return cached }
+    const bytes = f.width * f.height * 4
+    if (!atlas || bytes > ISOLATED_LIMIT || !bytes) return null
+    while (isolatedBytes + bytes > ISOLATED_LIMIT && isolated.size) {
+      const key = isolated.keys().next().value!, old = isolated.get(key)!
+      isolatedBytes -= old.width * old.height * 4
+      old.width = old.height = 0; isolated.delete(key)
+    }
+    const surface = canvas.ownerDocument.createElement('canvas')
+    surface.width = f.width; surface.height = f.height
+    const context = surface.getContext('2d')
+    if (!context) return null
+    context.drawImage(atlas.image, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height)
+    isolated.set(f, surface); isolatedBytes += bytes
+    return surface
+  }
   const tinted = new Map<string, HTMLCanvasElement>(), tintLimit = 512
   const clearTinted = (): void => { for (const surface of tinted.values()) { surface.width = 0; surface.height = 0 }; tinted.clear() }
   function clothing(frame: AtlasFrame, slot: number): HTMLCanvasElement | null {
@@ -159,7 +182,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const visible = Math.max(1, Math.round(f.height * reveal))
       ctx!.drawImage(atlas.image, f.x, f.y + f.height - visible, f.width, visible, x, y + (f.height - visible) * z, f.width * z, visible * z)
     }
-    else ctx!.drawImage(atlas.image, f.x, f.y, f.width, f.height, x, y, f.width * z, f.height * z)
+    else {
+      const source = xbrz && z >= 1.5 ? isolatedFrame(f) : null
+      if (source) {
+        const smooth = ctx!.imageSmoothingEnabled
+        ctx!.imageSmoothingEnabled = true; ctx!.imageSmoothingQuality = 'medium'
+        ctx!.drawImage(source, x, y, f.width * z, f.height * z)
+        ctx!.imageSmoothingEnabled = smooth
+      }
+      else ctx!.drawImage(atlas.image, f.x, f.y, f.width, f.height, x, y, f.width * z, f.height * z)
+    }
     ctx!.globalAlpha = 1
   }
   function playerSprite(item: SceneItem, index: number): void {
@@ -198,7 +230,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       try { xbrz = createXbrzFilter(canvas) }
       catch (error) { console.warn('xBRZ unavailable:', error); return false }
     }
-    else { xbrz?.dispose(); xbrz = null }
+    else { xbrz?.dispose(); xbrz = null; clearIsolated() }
     resize()
     return !!xbrz
   }
@@ -396,14 +428,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     xbrzEnabled: () => !!xbrz,
     /** Canvas coordinates of a view point under the current camera. */
     screen: toScreen,
-    setAssets(value: Atlas) { clearTinted(); materials?.dispose(); atlas = value; spriteMargin = 64; for (const frames of value.frames.values()) for (const f of frames) spriteMargin = Math.max(spriteMargin, Math.abs(f.offsetX), Math.abs(f.offsetY), Math.abs(f.offsetX + f.width), Math.abs(f.offsetY + f.height)); materials = createTerrainMaterials(canvas.ownerDocument, value); clearChunks() },
+    setAssets(value: Atlas) { clearIsolated(); clearTinted(); materials?.dispose(); atlas = value; spriteMargin = 64; for (const frames of value.frames.values()) for (const f of frames) spriteMargin = Math.max(spriteMargin, Math.abs(f.offsetX), Math.abs(f.offsetY), Math.abs(f.offsetX + f.width), Math.abs(f.offsetY + f.height)); materials = createTerrainMaterials(canvas.ownerDocument, value); clearChunks() },
     setPlayerSlots(slots: readonly number[]) { playerSlots = slots; clearChunks() },
     tintedFrameCount: () => tinted.size,
     /** Retained capacity and summed raster bytes drawn this frame, not RSS/GPU memory. */
     terrainCacheMemory: () => ({ entries: chunks.size, bytes: terrainBytes, inputBytes: terrainInputBytes, frameBytes: terrainFrameBytes, rebuiltChunks: terrainFrameBuilds, boundsBuilds, limit: TERRAIN_CACHE_BYTES }),
     terrainFrameMemory: () => ({ bytes: terrainFrame.width * terrainFrame.height * 4, limit: 8 * 1024 * 1024 }),
     terrainMaterialMemory: () => materials?.memory() ?? { bytes: 0, limit: 2 * 1024 * 1024, entries: 0 },
-    dispose() { xbrz?.dispose(); xbrz = null; clearTinted(); clearChunks(); materials?.dispose(); materials = null; atlas = null; terrainSession = null },
+    dispose() { xbrz?.dispose(); xbrz = null; clearIsolated(); clearTinted(); clearChunks(); materials?.dispose(); materials = null; atlas = null; terrainSession = null },
     invalidate() { clearChunks() },
     pick(session: Session, clientX: number, clientY: number): Point | null {
       const rect = canvas.getBoundingClientRect()

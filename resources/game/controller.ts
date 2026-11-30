@@ -434,7 +434,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       progress.view.battle = next.state.mission?.outcome[me] !== 'won' && next.state.players.some(p => p.id !== me && p.controller === 'computer')
       // Peaceful settlement automation should not divert scarce tools and
       // building materials into an army that has no opponent.
-      ownAI = economicAI(me, progress.view.battle ? { military: RIVAL_MILITARY } : {})
+      ownAI = economicAI(me, progress.view.battle && progress.view.autoMilitary ? { military: RIVAL_MILITARY } : {})
       const seed = generatedSeed(next) ?? [...next.identity.content.digest].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261)
       rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id)]))
       installModifiers(next.context, {
@@ -791,7 +791,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const toggleAutoPlay = (): void => {
     if (!progress || !ready || modal()) return
     progress.view.autoPlay = !progress.view.autoPlay; manualUntilTick = 0; progress.save()
-    report(progress.view.autoPlay ? (progress.view.battle ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay: your peaceful economy is AI-controlled.') : 'Autoplay off. You control your settlement and army.')
+    report(progress.view.autoPlay ? (progress.view.battle && progress.view.autoMilitary ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay: your economy is AI-controlled; you command your army.') : 'Autoplay off. You control your settlement and army.')
   }
   const toggleAutoCamera = (): void => {
     if (!progress || !ready || modal()) return
@@ -840,7 +840,15 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         } while (completed < ticks && performance.now() < deadline)
         accumulator -= completed
       }
-      if (sinceUpdate >= 250) { sinceUpdate = 0; emit() }
+      if (sinceUpdate >= 250) {
+        sinceUpdate = 0
+        if (progress && session.state.mission?.outcome[me] !== 'lost') {
+          if (session.state.mission?.outcome[me] === 'won') progress.view.battle = false
+          const notice = progress.claimAutomatically()
+          if (notice) message = notice
+        }
+        emit()
+      }
       sinceMinimap += delta
       if (sinceMinimap >= (session.state.map.width * session.state.map.height > 65536 ? 1000 : 500)) { sinceMinimap = 0; drawOverview() }
       if (sinceSave >= 30000) { sinceSave = 0; void persist() }
@@ -897,6 +905,22 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    toggleAutoMilitary() {
+      if (!ready || !progress || !session || modal()) return
+      progress.view.autoMilitary = !progress.view.autoMilitary
+      ownAI = economicAI(me, progress.view.battle && progress.view.autoMilitary ? { military: RIVAL_MILITARY } : {})
+      progress.save()
+      report(progress.view.autoMilitary ? 'Autoplay may command your army in battles.' : 'Economy-only autoplay: new army orders remain yours.')
+    },
+    resumeAutoPlay() {
+      if (!ready || !progress?.view.autoPlay || modal()) return
+      manualUntilTick = 0; emit()
+    },
+    toggleAutoClaim() {
+      if (!ready || !progress || !progress.view.open || progress.view.offline) return
+      progress.view.autoClaim = !progress.view.autoClaim
+      progress.save(); emit()
+    },
     homeCamera() {
       if (!ready || !session || modal()) return
       holdCamera(); cameraFocusId = null; cameraRecheck = 0
@@ -990,7 +1014,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives, preferredFaction, humanSeat)
       adopt(result.session); originalBriefing = asset.briefing ?? null; setupOpen = false; speed = 1
-      report(`${objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
+      report(`${objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.generatedStarts ? 'Remake starting settlements. ' : ''}${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()
     },
     async restartGold(setup: GoldGameSetup) {

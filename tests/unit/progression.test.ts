@@ -261,3 +261,22 @@ test('equivalent faction workshops benefit from the same permanent upgrade', () 
   expect(workTicks(ctx, 1, 'gem-mine', 100)).toBe(50)
   expect(UPGRADES).toHaveLength(50)
 })
+
+
+test('auto-claim is opt-in, persists and respects the combat gate', () => {
+  const store = device(), p = new Progression(store, 1000, () => 0)
+  p.activeTime(1200)
+  expect(p.claimAutomatically()).toBeNull()
+  p.view.autoClaim = true; p.view.autoMilitary = false
+  p.save(1000)
+  const copy = new Progression(store, 1000, () => 0)
+  expect(copy.view.autoClaim).toBe(true)
+  expect(copy.view.autoMilitary).toBe(false)
+  copy.view.battle = true
+  expect(copy.claimAutomatically()).toBeNull()
+  expect(copy.snapshot().banked).toBe(2)
+  copy.view.battle = false
+  expect(copy.claimAutomatically()).toContain('2 settlement upgrades')
+  expect(copy.snapshot().banked).toBe(0)
+  expect(total(copy.view.levels)).toBe(2n)
+})

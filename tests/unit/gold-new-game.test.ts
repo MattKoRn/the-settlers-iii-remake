@@ -198,3 +198,16 @@ test('original briefing is optional, bounded plain text, without control charact
   expect(readOriginalBriefing('  Mission\u0000 text  ', 'Tip')).toEqual({ text: 'Mission text', tip: 'Tip' })
   expect(readOriginalBriefing('x'.repeat(5000), null)?.text.length).toBe(4096)
 })
+
+
+test('terrain-only original maps can use explicit remake starting settlements', () => {
+  const original = originalFixture()
+  const asset = { ...original, input: { ...original.input, buildings: [], settlers: [], stacks: [] } }
+  const { session, generatedStarts } = createOriginalSandbox(asset, 2, 'conquest')
+  expect(generatedStarts).toBe(true)
+  expect(session.state.players).toHaveLength(2)
+  expect([...session.state.buildings.values()].filter(b => b.type === 'castle')).toHaveLength(2)
+  expect(session.skipped).toEqual({})
+  session.dispose()
+  expect(() => createOriginalSandbox(asset, 2, true)).toThrow('Terrain-only')
+})

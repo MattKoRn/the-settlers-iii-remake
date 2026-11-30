@@ -222,7 +222,8 @@ onDestroy(() => game?.dispose())
         <div :if="view().progress.enabled" class="progress-controls" aria-label="Permanent progression">
           <button type="button" class="map-button" :disabled="!view().ready" @click="game?.toggleUpgrades()" title="Permanent upgrades (U)">Upgrades (U)</button>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoPlay" @click="game?.toggleAutoPlay()" title="Toggle economy and army autoplay (A)">Auto (A): {{ view().progress.autoPlay ? 'On' : 'Off' }}</button>
-          <span :if="view().progress.manualOverride" class="guide-note" role="status">Manual override</span>
+          <button :if="view().progress.autoPlay && view().progress.battle" type="button" class="map-button" :aria-pressed="view().progress.autoMilitary" @click="game?.toggleAutoMilitary()" title="Choose whether autoplay commands the military">{{ view().progress.autoMilitary ? 'Full auto' : 'Economy only' }}</button>
+          <button :if="view().progress.manualOverride" type="button" class="map-button" @click="game?.resumeAutoPlay()" title="End manual override now">Resume auto</button>
           <span :if="view().progress.autoAdvice" class="guide-note ai-advice" :title="view().progress.autoAdvice">AI: {{ view().progress.autoAdvice }}</span>
           <span :if="view().progress.banked > 0" class="guide-note" title="Earned permanent upgrade rewards">{{ formatNumber(view().progress.banked) }} ready</span>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoCamera" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.autoCamera ? 'On' : 'Off' }}</button>
@@ -260,7 +261,7 @@ onDestroy(() => game?.dispose())
                 <option value="">Generated map</option>
                 <option :for="entry in filteredGoldMaps()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
               </select>
-              <p class="guide-note">Experimental: maps with up to twenty players of a single civilization can start. Free-choice slots use the map's fixed civilization, or your chosen civilization if every slot is free choice. Original scripts and teams are not executed. Unsupported starts are refused.</p>
+              <p class="guide-note">Experimental: maps with up to twenty players of a single civilization can start. Free-choice slots use the map's fixed civilization, or your chosen civilization if every slot is free choice. Original scripts and teams are not executed. Terrain-only maps use remake starting settlements; unsupported scenario starts are refused.</p>
             </fieldset>
             <details :if="chosenGoldMap()?.briefing"><summary>Original mission briefing</summary><p class="guide-note">{{ chosenGoldMap()?.briefing?.text }}</p><p :if="chosenGoldMap()?.briefing?.tip" class="guide-note">Tip: {{ chosenGoldMap()?.briefing?.tip }}</p></details>
             <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === true" @click="goldObjectives.set(true)">Translated objectives (experimental)</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === 'conquest'" @click="goldObjectives.set('conquest')">Conquest</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. Conquest uses remake rules: capture every rival's last military building. If refused, try free sandbox.</p></fieldset>
@@ -307,6 +308,7 @@ onDestroy(() => game?.dispose())
             <p>Banked {{ view().progress.battle ? 'kill' : 'settlement' }} rewards: <strong>{{ formatNumber(view().progress.banked) }}</strong>. Next reward earned in {{ formatNumber(view().progress.nextDropSeconds) }} active seconds.</p>
             <progress class="w-full" aria-label="Progress toward next active reward" :value="DROP_SECONDS - view().progress.nextDropSeconds" :max="DROP_SECONDS"></progress>
             <p :if="!view().progress.battle" class="guide-note">Peaceful settlements and victorious matches can claim earned rewards without further combat.</p>
+            <button type="button" class="quiet-button" :aria-pressed="view().progress.autoClaim" @click="game?.toggleAutoClaim()">Auto-claim settlement rewards: {{ view().progress.autoClaim ? 'On' : 'Off' }}</button>
             <button :if="!view().progress.battle" type="button" class="quiet-button" :disabled="view().progress.banked < 1" @click="game?.claimPeacefulUpgrade()">Claim one settlement reward</button>
             <button :if="!view().progress.battle && view().progress.banked > 1" type="button" class="quiet-button" @click="game?.claimPeacefulUpgrade(true)">Claim up to 50 rewards</button>
             <p class="guide-note">Next offline reward: {{ formatNumber(view().progress.nextOfflineSeconds) }} more offline seconds. Partial offline time carries over between visits.</p>
