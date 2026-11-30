@@ -35,15 +35,15 @@ try {
   Write-SetupLog "Installation directory: $root"
   . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
   Update-ModPath
+  . (Join-Path $PSScriptRoot 'find-gog-settlers.ps1')
+  $env:SETTLERS3_GOG_PATH = Find-GogSettlers
+  Write-SetupLog "Using original GOG game data: $env:SETTLERS3_GOG_PATH"
   if (-not (Get-Command bun.exe -CommandType Application -ErrorAction SilentlyContinue)) {
     Run-Step 'Installing Bun' 'winget.exe' @('install', '--id', 'Oven-sh.Bun', '--exact', '--accept-package-agreements', '--accept-source-agreements')
     Update-ModPath
   }
   $bun = (Get-Command bun.exe -CommandType Application -ErrorAction Stop).Source
   Run-Step 'Checking Bun version' $bun @('--version')
-  if (-not (Get-Command unzip.exe -CommandType Application -ErrorAction SilentlyContinue)) {
-    throw 'unzip.exe is missing. Repair or reinstall Git for Windows, then run setup again.'
-  }
   if (-not (Test-Path -LiteralPath '.env')) { Copy-Item -LiteralPath '.env.example' -Destination '.env' }
   Run-Step 'Installing locked dependencies' $bun @('install', '--frozen-lockfile')
   # The checked-in framework lock predates the two upstream Windows fixes:
@@ -60,7 +60,7 @@ try {
   Run-Step 'Preparing the local, account-free game page' $bun @('scripts/prepare-local-game.ts')
   # Invoke Bun directly. Git Bash and the POSIX buddy wrapper are unnecessary
   # on Windows and can fail on CRLF checkouts or argument/path conversion.
-  Run-Step 'Importing original assets' $bun @('scripts/import-assets.ts')
+  Run-Step 'Importing installed GOG Gold Edition assets' $bun @('scripts/import-assets.ts')
   # Only build the offline routes; do not compile the public/authenticated site.
   # Use the installed CLI directly, not bunx (which may select the old lock).
   Run-Step 'Compiling offline game' $bun @('node_modules/@stacksjs/stx/dist/cli.js', 'build', '--pages', 'resources/views-local', '--out', 'dist-mod', '--domain', 'http://127.0.0.1:3450', '--no-sitemap', '--no-cache')

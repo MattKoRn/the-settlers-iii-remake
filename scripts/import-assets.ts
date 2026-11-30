@@ -5,7 +5,7 @@ import { LANDSCAPE_SOURCES, REFERENCE_LANDSCAPES } from '../resources/game/engin
 import { materialKey } from '../resources/game/engine/landscapes'
 import type { Sprite } from './lib/s3-dat'
 import { Buffer } from 'node:buffer'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, copyFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { png } from '@stacksjs/ts-png'
 import { originalPlayerSlots } from '../resources/game/engine/original'
@@ -32,7 +32,14 @@ const repository = 'https://github.com/paulwedeck/settlers-remake'
 const download = 'https://archive.org/download/S3aDemoUs/s3a_demo_us.exe'
 const sha1 = 'b6e9d8217e17fb0b9e028b0ad61542611a9eb07d'
 const sha256 = 'ac87c418101aadeb2338f04ecc79a56bf816ce1c6c7adc40bb7dc435ca4e7f65'
-await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve(reference, 'demo'), temporaryRoot: reference, policy: contentPolicy }, async ({ output, source }) => {
+const gogPath = process.env.SETTLERS3_GOG_PATH?.trim()
+const sourceId = gogPath ? 'gog-gold' : 'amazons-demo'
+const inputPrefix = gogPath ? 'gog' : 'demo'
+const edition = gogPath ? 'Gold Edition' : 'demo'
+// Local imports are admitted only to this invocation's validation policy.
+// The checked-in publication policy never authorizes GOG media.
+const localPolicy = { ...contentPolicy, originalSources: [...contentPolicy.originalSources] }
+await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve(reference, gogPath ? 'gog' : 'demo'), temporaryRoot: reference, policy: localPolicy }, async ({ output, source }) => {
   const provenanceInputs = new Map<string, ProvenanceInput>()
   const provenanceOutputs: Array<Omit<ProvenanceFile, 'sha256' | 'bytes'>> = []
   const addInput = (id: string, kind: ProvenanceInput['kind'], path: string, bytes: Uint8Array, extra: { revision?: string, url?: string } = {}): string => {
@@ -50,12 +57,48 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     provenanceOutputs.push({ path, categories: [...new Set(categories)], inputs: [...new Set([...converterInputs, ...colorReferences.map(path => `reference:${path}`), ...inputs])], selection: [...new Set(selection)] })
   }
   // Conversion and extraction use this invocation's private owned workspace.
-  const archivePath = resolve(reference, 's3a_demo_us.exe')
-  console.log('Verifying the original Amazons demo, downloading it if needed...')
-  await verifiedDownload(archivePath, download, sha256)
-  const extraction = Bun.spawnSync(['unzip', '-q', '-o', archivePath, 'Gfx/*', 'Snd/*', 'Map/TUTORIAL/T1.MAP', 'Readme.txt', '-d', source], { stdout: 'inherit', stderr: 'inherit' })
-  if (extraction.exitCode !== 0) throw new Error('Could not extract the demo data')
-  addInput('demo:Readme.txt', 'original-file', 'Readme.txt', await readFile(resolve(source, 'Readme.txt')))
+  let sourceDigest = sha256
+  let sourceMetadata: { repository: string, revision: string, download?: string, sha1?: string, sha256: string, edition?: string } = { repository, revision, download, sha1, sha256 }
+  if (gogPath) {
+    console.log('Reading installed GOG Gold Edition data (original installation is read-only)...')
+    // Resolve actual names so this path also works on case-sensitive filesystems.
+    async function locate(parent: string, name: string): Promise<string> {
+      const actual = (await readdir(parent)).find(entry => entry.toLowerCase() === name.toLowerCase())
+      if (!actual) throw new Error(`GOG data is missing ${name} in ${parent}. Verify/repair your GOG installation.`)
+      return resolve(parent, actual)
+    }
+    const gfx = await locate(gogPath, 'Gfx')
+    const snd = await locate(gogPath, 'Snd')
+    const map = await locate(await locate(gogPath, 'Map'), 'TUTORIAL')
+    const graphics = (await readdir(gfx)).filter(name => /^siedler3_\d{2}\.f8007e01f\.dat$/i.test(name)).sort()
+    if (!graphics.length) throw new Error('No original Gold Edition graphics DAT files found.')
+    const staged: [string, string][] = [
+      ...graphics.map(name => [resolve(gfx, name), `Gfx/${name.toLowerCase()}`] as [string, string]),
+      [await locate(snd, 'Siedler3_00.dat'), 'Snd/Siedler3_00.dat'],
+      [await locate(map, 'T1.MAP'), 'Map/TUTORIAL/T1.MAP'],
+    ]
+    const snapshot = new Bun.CryptoHasher('sha256')
+    for (const [from, path] of staged) {
+      const to = resolve(source, path)
+      await mkdir(resolve(to, '..'), { recursive: true })
+      await copyFile(from, to)
+      const bytes = await readFile(to)
+      if (!bytes.length) throw new Error(`Empty GOG data file: ${path}`)
+      const digest = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+      snapshot.update(`${path}\0${digest}\n`)
+    }
+    sourceDigest = snapshot.digest('hex')
+    sourceMetadata = { repository, revision, edition: 'GOG Gold Edition', sha256: sourceDigest }
+    localPolicy.originalSources.push({ id: sourceId, sha256: sourceDigest, rightsStatus: 'unverified', permittedChannels: [] })
+  }
+  else {
+    const archivePath = resolve(reference, 's3a_demo_us.exe')
+    console.log('Verifying the original Amazons demo, downloading it if needed...')
+    await verifiedDownload(archivePath, download, sha256)
+    const extraction = Bun.spawnSync(['unzip', '-q', '-o', archivePath, 'Gfx/*', 'Snd/*', 'Map/TUTORIAL/T1.MAP', 'Readme.txt', '-d', source], { stdout: 'inherit', stderr: 'inherit' })
+    if (extraction.exitCode !== 0) throw new Error('Could not extract the demo data')
+    addInput('demo:Readme.txt', 'original-file', 'Readme.txt', await readFile(resolve(source, 'Readme.txt')))
+  }
   const getReference = async (path: string): Promise<string> => {
     const url = `https://raw.githubusercontent.com/paulwedeck/settlers-remake/${revision}/${path}`
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
@@ -81,13 +124,16 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   }))
   if (JSON.stringify(parseTerrainCatalog(terrainSources[0]!, terrainSources[1]!, terrainSources[2]!)) !== JSON.stringify(REFERENCE_TERRAIN)) throw new Error('Generated terrain presentation differs from pinned sources')
   const tutorialBytes = await readFile(resolve(source, 'Map/TUTORIAL/T1.MAP'))
-  const tutorialInput = addInput('demo:Map/TUTORIAL/T1.MAP', 'original-file', 'Map/TUTORIAL/T1.MAP', tutorialBytes)
+  const tutorialInput = addInput(`${inputPrefix}:Map/TUTORIAL/T1.MAP`, 'original-file', 'Map/TUTORIAL/T1.MAP', tutorialBytes)
   const tutorial = decodeOriginalMap(new Uint8Array(tutorialBytes))
   for (const path of playerColorReferences) await getReference(path)
   for (const path of shadowReferencePaths) if (!provenanceInputs.has(`reference:${path}`)) await getReference(path)
   for (const path of borderReferencePaths) if (!provenanceInputs.has(`reference:${path}`)) await getReference(path)
-  const mappingPath = 'jsettlers.graphics/src/main/resources/jsettlers/graphics/image/reader/versions/amazon_demo.json'
-  const mappings = JSON.parse(await getReference(mappingPath)).datFileMappings as ({ settlersMapping?: number[], guiMapping?: number[] } | null)[]
+  // Gold is the reference numbering; the reference's version registry only
+  // remaps demo editions. Do not apply the Amazon demo offsets to full data.
+  const mappingPath = `jsettlers.graphics/src/main/resources/jsettlers/graphics/image/reader/versions/${gogPath ? 'mapping.json' : 'amazon_demo.json'}`
+  const mappingText = await getReference(mappingPath)
+  const mappings: ({ settlersMapping?: number[], guiMapping?: number[] } | null)[] = gogPath ? [] : JSON.parse(mappingText).datFileMappings
   const datFiles = new Map<number, S3Dat>()
   const datInputs = new Map<number, string>()
   const names = await readdir(resolve(source, 'Gfx'))
@@ -96,7 +142,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
       const name = names.find(name => name.toLowerCase() === `siedler3_${String(file).padStart(2, '0')}.f8007e01f.dat`)
       if (!name) throw new Error(`Missing graphics file ${file}`)
       const bytes = await readFile(resolve(source, 'Gfx', name))
-      datInputs.set(file, addInput(`demo:Gfx/${name}`, 'original-file', `Gfx/${name}`, bytes))
+      datInputs.set(file, addInput(`${inputPrefix}:Gfx/${name}`, 'original-file', `Gfx/${name}`, bytes))
       datFiles.set(file, new S3Dat(bytes))
     }
     return datFiles.get(file)!
@@ -107,17 +153,17 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   async function sequence(key: string, file: number, gold: number, frames: number[] | 'all', references: string[] = [], optional = false): Promise<void> {
     const reader = await dat(file), actual = mappings[file]?.settlersMapping?.[gold] ?? gold
     if (actual < 0) {
-      if (!optional) throw new Error(`Demo does not include required sprite ${key}`)
-      missing.push({ key, file, sequence: gold, frame: null, reason: 'sequence absent from the demo mapping' }); return
+      if (!optional) throw new Error(`${edition} does not include required sprite ${key}`)
+      missing.push({ key, file, sequence: gold, frame: null, reason: `sequence absent from the ${edition} mapping` }); return
     }
     const starts = reader.frames(actual)
     const selected = frames === 'all' ? starts.map((_, index) => index) : frames
-    if (optional && !selected.length) { missing.push({ key, file, sequence: gold, frame: null, reason: 'sequence has no frames in the demo' }); return }
+    if (optional && !selected.length) { missing.push({ key, file, sequence: gold, frame: null, reason: `sequence has no frames in the ${edition}` }); return }
     for (const index of selected) {
-      if (starts[index] === undefined && optional) { missing.push({ key, file, sequence: gold, frame: index, reason: 'frame absent from the demo' }); continue }
+      if (starts[index] === undefined && optional) { missing.push({ key, file, sequence: gold, frame: index, reason: `frame absent from the ${edition}` }); continue }
       if (starts[index] === undefined) throw new Error(`Missing frame ${key}:${index}`)
       entries.push({ key, frame: entries.filter(entry => entry.key === key).length, source: { file, sequence: gold, actualSequence: actual, section: 0x106, frame: index },
-        inputs: [datInputs.get(file)!, `reference:${mappingPath}`, ...references], selection: [`${datInputs.get(file)}:section=0x106,gold-sequence=${gold},demo-sequence=${actual},frame=${index}`],
+        inputs: [datInputs.get(file)!, `reference:${mappingPath}`, ...references], selection: [`${datInputs.get(file)}:section=0x106,gold-sequence=${gold},${gogPath ? 'gold-source' : 'demo'}-sequence=${actual},frame=${index}`],
         sprite: (() => { try { return reader.decode(starts[index]!) } catch (error) { throw new Error(`Failed ${key} file ${file} sequence ${gold}/${actual} frame ${index}`, { cause: error }) } })() })
     }
   }
@@ -231,7 +277,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     entry.shadow = `shadow:${entry.key}`
     const references = shadowReferencePaths.map(path => `reference:${path}`)
     shadows.push({ key: entry.shadow, frame: entry.frame, source: { ...entry.source, sequence: gold, actualSequence: actual, section: 0x5982, layerSequence }, inputs: [datInputs.get(entry.source.file)!, `reference:${mappingPath}`, ...references],
-      selection: [`${datInputs.get(entry.source.file)}:section=0x5982,body-sequence=${entry.source.actualSequence},gold-shadow-sequence=${gold},demo-shadow-sequence=${actual},physical-shadow-sequence=${layerSequence},frame=${entry.source.frame},alpha=136`], sprite: reader.decode(at, 'shadow') })
+      selection: [`${datInputs.get(entry.source.file)}:section=0x5982,body-sequence=${entry.source.actualSequence},gold-shadow-sequence=${gold},${gogPath ? 'gold-source' : 'demo'}-shadow-sequence=${actual},physical-shadow-sequence=${layerSequence},frame=${entry.source.frame},alpha=136`], sprite: reader.decode(at, 'shadow') })
   }
   entries.push(...shadows)
   for (let index = 0; index < REFERENCE_TERRAIN.positions.length; index++) {
@@ -256,10 +302,10 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   const atlasBytes = png.sync.write({ width, height, data: pixels })
   const atlasFile = `sprites.${Bun.SHA256.hash(atlasBytes, 'hex')}.png`
   await Bun.write(resolve(output, atlasFile), atlasBytes)
-  await Bun.write(resolve(output, 'manifest.json'), JSON.stringify({ version: 3, playerSlots: [{ id: 'demo:Map/TUTORIAL/T1.MAP', digest: provenanceInputs.get(tutorialInput)!.sha256, slots: originalPlayerSlots(tutorial.players) }], atlas: atlasFile, width, height, source: { repository, revision, download, sha1, sha256 }, sprites: records, missing }, null, 2))
+  await Bun.write(resolve(output, 'manifest.json'), JSON.stringify({ version: 3, playerSlots: [{ id: 'demo:Map/TUTORIAL/T1.MAP', digest: provenanceInputs.get(tutorialInput)!.sha256, slots: originalPlayerSlots(tutorial.players) }], atlas: atlasFile, width, height, source: sourceMetadata, sprites: records, missing }, null, 2))
   addOutput(atlasFile, ['buildings', 'terrain', 'vegetation-and-deposits', 'settlers-and-soldiers', 'goods-and-wares'], entries.flatMap(entry => entry.inputs), entries.flatMap(entry => entry.selection))
   addOutput('manifest.json', ['generated-metadata'], [tutorialInput, ...entries.flatMap(entry => entry.inputs)], ['Original atlas selectors, dimensions, displacements and pinned source identities'])
-  console.log(`Converted ${records.length} original sprites into a ${width}x${height} transparent PNG atlas. ${missing.length} requested sprites are absent from the demo and listed in the manifest.`)
+  console.log(`Converted ${records.length} original sprites into a ${width}x${height} transparent PNG atlas. ${missing.length} requested sprites are absent from the ${edition} and listed in the manifest.`)
 
   // Individual composites let STX's construction catalog use the same original artwork.
   for (const key of imported) {
@@ -287,25 +333,25 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     const reader = await dat(image.file)
     const mapping = image.section === 0x11306 ? mappings[image.file]?.guiMapping : mappings[image.file]?.settlersMapping
     const actual = mapping?.[image.sequence] ?? image.sequence
-    if (actual < 0) throw new Error(`Demo does not include required interface image ${image.key}`)
+    if (actual < 0) throw new Error(`${edition} does not include required interface image ${image.key}`)
     const at = reader.frames(actual, image.section)[image.frame]
-    if (at === undefined) throw new Error(`Demo does not include required interface frame ${image.key}`)
+    if (at === undefined) throw new Error(`${edition} does not include required interface frame ${image.key}`)
     const sprite = reader.decode(at, '565', image.section === 0x11306 ? 'gui' : 'displaced')
     if (sprite.width !== image.width || sprite.height !== image.height) throw new Error(`Original interface image ${image.key} has unexpected dimensions ${sprite.width}x${sprite.height}`)
     await Bun.write(resolve(output, image.path), png.sync.write({ width: sprite.width, height: sprite.height, data: sprite.data }))
     const input = datInputs.get(image.file)!
-    const selection = `${input}:section=0x${image.section.toString(16)},gold-sequence=${image.sequence},demo-sequence=${actual},frame=${image.frame},header=${image.section === 0x11306 ? 'gui' : 'displaced'},color=565`
+    const selection = `${input}:section=0x${image.section.toString(16)},gold-sequence=${image.sequence},${gogPath ? 'gold-source' : 'demo'}-sequence=${actual},frame=${image.frame},header=${image.section === 0x11306 ? 'gui' : 'displaced'},color=565`
     addOutput(image.path, ['interface-and-icons'], [input, `reference:${mappingPath}`, ...interfaceReferences], [selection])
     interfaceInputs.push(input)
     interfaceSelections.push(selection)
   }
-  await Bun.write(resolve(output, 'ui-manifest.json'), JSON.stringify({ version: 1, source: { repository, revision, download, sha256 }, images: interfaceImages }, null, 2))
+  await Bun.write(resolve(output, 'ui-manifest.json'), JSON.stringify({ version: 1, source: sourceMetadata, images: interfaceImages }, null, 2))
   addOutput('ui-manifest.json', ['generated-metadata'], [...interfaceInputs, `reference:${mappingPath}`, ...interfaceReferences], interfaceSelections)
   console.log(`Converted ${interfaceImages.length} original interface images, including all three reference panel resolutions.`)
 
   // The original sound bank stores mono PCM. Write complete, browser-readable WAV headers.
   const sounds = await readFile(resolve(source, 'Snd/Siedler3_00.dat'))
-  const soundInput = addInput('demo:Snd/Siedler3_00.dat', 'original-file', 'Snd/Siedler3_00.dat', sounds)
+  const soundInput = addInput(`${inputPrefix}:Snd/Siedler3_00.dat`, 'original-file', 'Snd/Siedler3_00.dat', sounds)
   const soundFiles: Record<string, string> = {}
   for (const [name, id] of Object.entries({ build: 1, wood: 0, click: 62, birds: 69, river: 71, raid: 80 })) {
     const group = sounds.readUInt32LE(0x24 + id * 4)
@@ -335,7 +381,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   }))
   addOutput('maps/t1.json', ['tutorials'], [tutorialInput], [`${tutorialInput}:decoded-parts=${tutorial.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${tutorial.diagnostics.length}`])
   console.log(`Converted the original tutorial map: ${tutorial.area.size}x${tutorial.area.size}, ${tutorial.players.length} players, ${tutorial.diagnostics.length} decoder diagnostics.`)
-  await writeContentManifest(output, { schemaVersion: 1, originalSource: { id: 'amazons-demo', sha256 }, inputs: [...provenanceInputs.values()], files: provenanceOutputs })
+  await writeContentManifest(output, { schemaVersion: 1, originalSource: { id: sourceId, sha256: sourceDigest }, inputs: [...provenanceInputs.values()], files: provenanceOutputs })
   console.log(`Converted ${Object.keys(soundFiles).length} original sounds to PCM WAV.`)
   console.log(`Recorded exact file hashes, source-file identities and conversion selectors for ${provenanceOutputs.length} files. Redistribution rights remain unverified.`)
 })

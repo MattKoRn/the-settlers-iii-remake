@@ -45,7 +45,16 @@ outcome survive save/reload. Leave the seed empty for a random map.
 On Windows, download and double-click [Setup-Mod.bat](Setup-Mod.bat).
 It installs Git and Bun if needed through Windows Package Manager, clones or
 fast-forwards this fork's main branch under `%LOCALAPPDATA%\SettlersIII-Mod`,
-imports assets locally, installs the matching STX 0.2.974 packages for the
+automatically locates the installed GOG Settlers III Ultimate Collection via
+GOG/uninstall registry entries (both registry views) and common game libraries
+on fixed drives, then imports its original graphics, selected sounds and T1
+tutorial map locally using Gold Edition numbering instead of the demo mapping.
+If automatic discovery fails, enter the game folder when prompted, or set
+`SETTLERS3_GOG_PATH` before running setup. The original installation is read-only;
+no demo download or silent demo fallback occurs in this installer. Converted
+GOG media remains local and is not approved for publication. The regular
+`bun run assets:import` command without that environment variable still uses
+the pinned demo. Setup then installs the matching STX 0.2.974 packages for the
 Windows build without rewriting the tracked dependency lock, compiles only the
 local game and credits into `dist-mod`, and creates a **Settlers III Mod** desktop
 shortcut. The shortcut serves that static build on loopback port 3450 and opens
