@@ -17,6 +17,7 @@ import { interfaceImages, interfaceReferencePaths } from '../resources/game/inte
 import { surveyReferencePaths, surveySigns } from '../resources/game/survey-signs'
 import { S3Dat } from './lib/s3-dat'
 import { decodeOriginalMap } from './lib/s3-map'
+import { isOggTrack, readSoundBank, soundWav } from './lib/s3-sound'
 import { verifiedDownload } from './lib/verified-download'
 import { writeContentManifest } from './lib/content-provenance'
 import { importContentBundle } from './lib/content-import'
@@ -50,6 +51,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   converterPaths.push('resources/game/border-posts.ts')
   converterPaths.push('resources/game/arrow-images.ts')
   converterPaths.push('scripts/lib/content-import.ts')
+  converterPaths.push('scripts/lib/s3-sound.ts')
   converterPaths.push('docs/content/policy.ts')
   const converterBytes = await Promise.all(converterPaths.map(path => readFile(resolve(root, path))))
   const converterInputs = converterPaths.map((path, index) => addInput(`converter:${path}`, 'converter', path, converterBytes[index]!))
@@ -57,7 +59,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     provenanceOutputs.push({ path, categories: [...new Set(categories)], inputs: [...new Set([...converterInputs, ...colorReferences.map(path => `reference:${path}`), ...inputs])], selection: [...new Set(selection)] })
   }
   // Conversion and extraction use this invocation's private owned workspace.
-  const goldMapPaths: string[] = []
+  const goldMapPaths: string[] = [], musicPaths: string[] = []
   let sourceDigest = sha256
   let sourceMetadata: { repository: string, revision: string, download?: string, sha1?: string, sha256: string, edition?: string } = { repository, revision, download, sha1, sha256 }
   if (gogPath) {
@@ -94,14 +96,24 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
       }
     }
     await stageMaps('')
+    const musicDir = (await readdir(gogPath, { withFileTypes: true })).find(entry => entry.isDirectory() && entry.name.toLowerCase() === 'music')
+    if (musicDir) {
+      const music = resolve(gogPath, musicDir.name)
+      const names = (await readdir(music, { withFileTypes: true })).filter(entry => entry.isFile() && /^track(?:0[2-9]|1[0-4])\.ogg$/i.test(entry.name)).map(entry => entry.name).sort()
+      for (const name of names) {
+        const path = 'Music/' + name.toLowerCase()
+        if (musicPaths.includes(path)) throw new Error('Ambiguous original music filename: ' + name)
+        musicPaths.push(path); staged.push([resolve(music, name), path])
+      }
+    }
     const snapshot = new Bun.CryptoHasher('sha256')
-    const optionalMaps = new Set(goldMapPaths)
+    const optionalFiles = new Set([...goldMapPaths, ...musicPaths])
     for (const [from, path] of staged) {
       const to = resolve(source, path)
       await mkdir(resolve(to, '..'), { recursive: true })
       await copyFile(from, to)
       const bytes = await readFile(to)
-      if (!bytes.length && !optionalMaps.has(path)) throw new Error(`Empty GOG data file: ${path}`)
+      if (!bytes.length && !optionalFiles.has(path)) throw new Error(`Empty GOG data file: ${path}`)
       const digest = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
       snapshot.update(`${path}\0${digest}\n`)
     }
@@ -391,8 +403,44 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     await Bun.write(resolve(output, `${name}.wav`), wav)
     addOutput(`${name}.wav`, [name === 'birds' || name === 'river' ? 'ambience' : 'sound-effects'], [soundInput], [`${soundInput}:group=${id},sample=0,pcm-offset=${at + 20},pcm-bytes=${length},rate=${rate},channels=1,bits=16`])
   }
+  if (gogPath) {
+    const referencePath = 'jsettlers.graphics/src/main/java/jsettlers/graphics/sound/SoundManager.java'
+    const musicReference = 'jsettlers.graphics/src/main/java/jsettlers/graphics/sound/MusicManager.java'
+    await getReference(referencePath); await getReference(musicReference)
+    const { samples, diagnostics } = readSoundBank(sounds)
+    const groups: Record<string, string[]> = {}, tracks: string[] = [], inputs = [soundInput, `reference:${referencePath}`, `reference:${musicReference}`]
+    const aliases = new Map([[1, 'build'], [0, 'wood'], [62, 'click'], [69, 'birds'], [71, 'river'], [80, 'raid']])
+    for (const sample of samples) {
+      const name = (sample.sample === 0 ? aliases.get(sample.group) : undefined) ?? `sfx-${sample.group}-${sample.sample}`
+      const file = name + '.wav'
+      ;(groups[String(sample.group)] ??= []).push(file)
+      if (soundFiles[name]) continue
+      const wav = soundWav(sounds, sample)
+      soundFiles[name] = file
+      await Bun.write(resolve(output, file), wav)
+      addOutput(file, [sample.group >= 67 && sample.group <= 76 ? 'ambience' : 'sound-effects'], [soundInput, `reference:${referencePath}`], [`${soundInput}:group=${sample.group},sample=${sample.sample},pcm-offset=${sample.offset},pcm-bytes=${sample.length},rate=${sample.rate},channels=1,bits=16`])
+    }
+    await mkdir(resolve(output, 'music'), { recursive: true })
+    for (const path of musicPaths) {
+      const bytes = await readFile(resolve(source, path))
+      const input = bytes.length ? addInput(`gog:${path}`, 'original-file', path, bytes) : null
+      if (input) inputs.push(input)
+      if (!input || !isOggTrack(bytes)) { diagnostics.push(path + ': unsupported or invalid Ogg Vorbis header'); continue }
+      const file = path.toLowerCase()
+      await Bun.write(resolve(output, file), bytes)
+      tracks.push(file)
+      addOutput(file, ['music'], [input], [`${input}:original Ogg Vorbis bytes, unchanged`])
+    }
+    for (let n = 2; n <= 14; n++) {
+      const track = `music/track${String(n).padStart(2, '0')}.ogg`
+      if (!tracks.includes(track)) diagnostics.push('Missing or invalid soundtrack: ' + track)
+    }
+    await Bun.write(resolve(output, 'audio-catalog.json'), JSON.stringify({ version: 1, groups, tracks, diagnostics }, null, 2))
+    addOutput('audio-catalog.json', ['generated-metadata'], inputs, ['Gold sound groups, variants, original music tracks and import diagnostics'])
+    console.log(`Gold audio: ${samples.length} decoded samples, ${tracks.length}/13 soundtrack tracks; ${diagnostics.length} diagnostics.`)
+  }
   await Bun.write(resolve(output, 'sounds.json'), JSON.stringify(soundFiles, null, 2))
-  addOutput('sounds.json', ['generated-metadata'], [soundInput], ['Names and source group selectors for six converted PCM WAV files'])
+  addOutput('sounds.json', ['generated-metadata'], [soundInput], ['Names and source group selectors for converted PCM WAV files'])
   // The demo's Roman tutorial map, decoded once so the browser can build an engine world from it.
   // Original codes are kept; resources/game/engine/original.ts maps them with reference-remake evidence.
 

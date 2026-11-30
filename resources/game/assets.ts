@@ -8,9 +8,11 @@ import { borderPostImage } from './border-posts'
 import { arrowImages } from './arrow-images'
 import { availableGoldFactions } from './new-game'
 import type { GoldFaction } from './new-game'
+import { parseOriginalAudio } from './original-audio'
+import type { OriginalAudio } from './original-audio'
 
 export interface AtlasFrame { key: string, frame: number, x: number, y: number, width: number, height: number, offsetX: number, offsetY: number, torso?: string | null, shadow?: string | null }
-export interface Atlas { image: HTMLImageElement, frames: Map<string, AtlasFrame[]>, playerSlots: PlayerSlotCatalog, goldFactions?: GoldFaction[] }
+export interface Atlas { image: HTMLImageElement, frames: Map<string, AtlasFrame[]>, playerSlots: PlayerSlotCatalog, goldFactions?: GoldFaction[], originalAudio?: OriginalAudio }
 /** Index original layers once for the browser and build verifier. */
 export function indexAtlasFrames(sprites: readonly AtlasFrame[], width: number, height: number): Map<string, AtlasFrame[]> {
   // Match the published PNG decoder's 256 MiB per-buffer RGBA ceiling.
@@ -63,5 +65,13 @@ export async function loadOriginalAssets(): Promise<Atlas> {
     if (images?.length !== expected.frames || images.some((frame, index) => frame.frame !== index || frame.shadow !== `shadow:${expected.key}`)) throw new Error(`Original arrow images are missing or invalid: ${expected.key}`)
   }
   const goldFactions = availableGoldFactions(manifest.source?.edition, key => !!frames.get(key)?.some(frame => frame.width > 0 && frame.height > 0))
-  return { image, frames, playerSlots: validatePlayerSlotCatalog(manifest.playerSlots), goldFactions }
+  let originalAudio: OriginalAudio | undefined
+  if (manifest.source?.edition === 'GOG Gold Edition') {
+    try {
+      const audio = await fetch('/assets/settlers-original/audio-catalog.json', { cache: 'no-cache', signal: AbortSignal.timeout(5000) })
+      if (audio.ok) originalAudio = parseOriginalAudio(await audio.json())
+    }
+    catch (error) { console.warn('Original Gold audio catalog unavailable:', error) }
+  }
+  return { image, frames, playerSlots: validatePlayerSlotCatalog(manifest.playerSlots), goldFactions, originalAudio }
 }

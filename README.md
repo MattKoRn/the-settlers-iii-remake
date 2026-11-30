@@ -47,7 +47,7 @@ It installs Git and Bun if needed through Windows Package Manager, clones or
 fast-forwards this fork's main branch under `%LOCALAPPDATA%\SettlersIII-Mod`,
 automatically locates the installed GOG Settlers III Ultimate Collection via
 GOG/uninstall registry entries (both registry views) and common game libraries
-on fixed drives, then imports its original graphics, selected sounds and maps
+on fixed drives, then imports its original graphics, sound bank, soundtrack and maps
 locally using Gold Edition numbering instead of the demo mapping. Additional
 installed MAP files are converted when the decoder supports them, and a local
 `maps/gold-catalog.json` records source hashes, failures and diagnostic counts.
@@ -61,7 +61,7 @@ not a complete mission or campaign.
 If automatic discovery fails, enter the game folder when prompted, or set
 `SETTLERS3_GOG_PATH` before running setup. The original installation is read-only;
 no demo download or silent demo fallback occurs in this installer. Converted
-GOG media remains local and is not approved for publication. The regular
+GOG media remains local and is not approved for publication. The importer now inventories 118 sound groups and extracts valid PCM variants, copies installed MUSIC/Track02.ogg through Track14.ogg without re-encoding, and records unavailable clips/tracks in audio-catalog.json. Enable the existing Sound button to hear the faction soundtrack and original effects. Missing music does not prevent gameplay. Run Setup-Mod.bat again to refresh the offline build. The regular
 `bun run assets:import` command without that environment variable still uses
 the pinned demo. Setup then installs the matching STX 0.2.974 packages for the
 Windows build without rewriting the tracked dependency lock, compiles only the

@@ -7,6 +7,8 @@ import type { Renderer } from './renderer'
 import { useAnimationFrame } from '@stacksjs/stx/composables'
 import { createBrowserPlatform } from 'craft-native/browser'
 import { loadOriginalAssets } from './assets'
+import { createOriginalMusic, factionMusic, soundVariant } from './original-audio'
+import type { OriginalAudio } from './original-audio'
 import type { Checkpoints } from './checkpoint'
 import { createCheckpoints } from './checkpoint'
 import type { EconomicAI } from './engine'
@@ -312,6 +314,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let rivals = new Map<number, Levels>()
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
   let speed = 1, message = 'Preparing original graphics and your settlement...', disposed = false, sound = false, soundPending = false
+  const music = createOriginalMusic()
+  let originalAudio: OriginalAudio | null = null, soundSerial = 0
+  const startMusic = (): void => music.start(factionMusic(originalAudio, session?.state.players.find(p => p.id === me)?.civilization))
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
   let goldFactions: GoldFaction[] = [], goldMaps: GoldMapEntry[] = [], goldMapError = ''
   let originalBriefing: { text: string, tip: string } | null = null
@@ -433,6 +438,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
+    if (sound) startMusic()
     originalBriefing = null; originalDiagnostics = []; overviewSource = null
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; cameraPinnedUntil = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
@@ -464,7 +470,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (ready && assetsReady && message.startsWith('Preparing')) message = 'Choose a building, then click open ground inside your border.'
     emit()
   }
-  const assetsLoaded = loadOriginalAssets().then(atlas => { if (disposed) return false; renderer.setAssets(atlas); playerCatalog = atlas.playerSlots; goldFactions = atlas.goldFactions ?? []; if (goldFactions.length && !link && !options.guest) void loadGoldMapCatalog().then(maps => { if (!disposed) { goldMaps = maps; emit() } }).catch(error => { if (!disposed) { goldMapError = error instanceof Error ? error.message : 'Gold map catalog unavailable.'; emit() } }); assetsReady = true; drawOverview(); finishBoot(); return true }).catch(error => { if (!disposed) { assetsReady = false; console.warn('Game graphics failed to load.', error); failBoot('The game graphics could not be loaded. Check your connection and try again.') }; return false })
+  const assetsLoaded = loadOriginalAssets().then(atlas => { if (disposed) return false; renderer.setAssets(atlas); originalAudio = atlas.originalAudio ?? null; playerCatalog = atlas.playerSlots; goldFactions = atlas.goldFactions ?? []; if (goldFactions.length && !link && !options.guest) void loadGoldMapCatalog().then(maps => { if (!disposed) { goldMaps = maps; emit() } }).catch(error => { if (!disposed) { goldMapError = error instanceof Error ? error.message : 'Gold map catalog unavailable.'; emit() } }); assetsReady = true; drawOverview(); finishBoot(); return true }).catch(error => { if (!disposed) { assetsReady = false; console.warn('Game graphics failed to load.', error); failBoot('The game graphics could not be loaded. Check your connection and try again.') }; return false })
 
   const send = (type: string, fields: Record<string, unknown>): string | null => {
     if (!session) return 'The settlement is not ready.'
@@ -637,7 +643,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (!session && goldFactions.length) { setupOpen = true; message = 'Choose your civilization and configure a new game.' }
     ready = true; report('Device storage is unavailable. You can play, but this settlement cannot be saved.')
   })
-  const play = (name: string): void => { if (sound && platform) void platform.call('Audio', 'play', [name, `/assets/settlers-original/${name}.wav`, { volume: 0.3 }], lifetime.signal).catch(() => {}) }
+  const effectGroups: Record<string, number> = { build: 1, wood: 0, click: 62, raid: 80 }
+  const play = (name: string): void => {
+    if (!sound || !platform) return
+    const file = soundVariant(originalAudio, effectGroups[name] ?? -1, soundSerial++, name + '.wav')
+    void platform.call('Audio', 'play', [name, `/assets/settlers-original/${file}`, { volume: 0.3 }], lifetime.signal).catch(() => {})
+  }
 
   const act = (): void => {
     if (!cursor || !session) return
@@ -830,6 +841,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     window.addEventListener('pagehide', () => { if (!profileHidden) progress.save(); profileHidden = true }, { signal: lifetime.signal })
     window.addEventListener('pageshow', () => { if (profileHidden && !document.hidden) { profileHidden = false; progress.resume(); accumulator = 0; emit() } }, { signal: lifetime.signal })
   }
+  // Background tabs do not keep playing music; re-entering uses the same preference.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) music.stop(); else if (sound && !disposed) startMusic() }, { signal: lifetime.signal })
   const resize = new ResizeObserver(() => { renderer.resize() }); resize.observe(canvas)
   const clock = useAnimationFrame(delta => {
     if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
@@ -1011,11 +1024,16 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!platform || !ready || soundPending || disposed) return
       soundPending = true
       try {
-        if (sound) { await platform.call('Audio', 'stopAll', [], lifetime.signal); sound = false }
-        else { await platform.call('Audio', 'play', ['ambient', '/assets/settlers-original/birds.wav', { loop: true, volume: 0.12 }], lifetime.signal); sound = true }
+        if (sound) { music.stop(); await platform.call('Audio', 'stopAll', [], lifetime.signal); sound = false }
+        else {
+          startMusic()
+          const birds = soundVariant(originalAudio, 69, soundSerial++, 'birds.wav')
+          await platform.call('Audio', 'play', ['ambient', `/assets/settlers-original/${birds}`, { loop: true, volume: 0.12 }], lifetime.signal)
+          if (!disposed) sound = true
+        }
         if (!disposed) emit()
       }
-      catch { if (!disposed) report('Your browser could not enable audio. You can continue playing.') }
+      catch { music.stop(); if (!disposed) report('Your browser could not enable audio. You can continue playing.') }
       finally { soundPending = false }
     },
     speed(value: number) { if (modal()) return; if (link) { report('An online match runs at one speed for both players.'); return } speed = value; emit() },
@@ -1156,7 +1174,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (progress && !profileHidden) progress.save()
       // A last checkpoint is written before storage is released; the session itself stops now.
       const final = checkpoints && session && ready ? checkpoints.save(JSON.stringify(save(session))) : Promise.resolve()
-      disposed = true; link?.close(); clock.stop(); resize.disconnect(); session?.dispose(); renderer.dispose()
+      disposed = true; music.stop(); link?.close(); clock.stop(); resize.disconnect(); session?.dispose(); renderer.dispose()
       void final.finally(() => { checkpoints?.dispose(); lifetime.abort(); platform?.dispose() })
     },
   }
