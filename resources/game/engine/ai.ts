@@ -301,7 +301,13 @@ const MILITARY_STORED = ['spear', 'bow']
 export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] {
   const orders: Order[] = [], { view } = o
   const at = (p: Point): number => indexOf(o, p.x, p.y)
-  if (view.buildings.some(b => b.owner === o.player && b.type === 'barracks' && b.phase === 'active' && !b.suspended) && !o.settings.recruit?.automatic) orders.push({ type: 'settings', settings: { recruitAutomatic: true } })
+  // Keep a buffer above the engine's minimum carrier ratio. Recruitment
+  // can resume once residences or returning workers replenish the workforce.
+  const reserve = Math.ceil(view.population * o.settings.carrierRatio / 100)
+  const carriers = view.professions.carrier ?? 0
+  const barracks = view.buildings.some(b => b.owner === o.player && b.type === 'barracks' && b.phase === 'active' && !b.suspended)
+  if (barracks && carriers >= reserve + 5 && !o.settings.recruit?.automatic) orders.push({ type: 'settings', settings: { recruitAutomatic: true } })
+  else if (o.settings.recruit?.automatic && (!barracks || carriers <= reserve + 2)) orders.push({ type: 'settings', settings: { recruitAutomatic: false } })
   const mine = view.settlers.filter(s => s.owner === o.player && s.rank !== undefined)
   if (!mine.length) return orders
   // Leave the same last troop that an ID-ordered group command would keep.
@@ -427,7 +433,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
         if (target) orders.push({ type: 'work-area', building: b.id, ...target })
       }
       const hungry = diagnosis.some(d => d.kind === 'food'), shortHanded = diagnosis.some(d => d.kind === 'population'), blockedDelivery = diagnosis.some(d => d.kind === 'delivery')
-      const sites = o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active').length
+      const sites = o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active' && !demolishing.has(b.id)).length
       // Survey known own and neutral mountains until coal and iron are known: the first geologist uses a hammer,
       // later surveys reuse a geologist whose duty is done.
       const geologists = o.view.settlers.filter(s => s.owner === o.player && s.profession === 'geologist')

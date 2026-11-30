@@ -7,12 +7,13 @@ export interface GoldMapEntry { path: string, sha256: string, asset: string | nu
 /** A single session still has a single rules profile. All fixed civilization
  * slots must agree; free-choice slots adopt that faction (all-free defaults Roman).
  * Catalogs predating civilization metadata still pass the full startup check. */
-export function originalMapFaction(civilizations?: readonly number[]): GoldFaction | null {
+export function originalMapFaction(civilizations?: readonly number[], preferred: GoldFaction = 'roman'): GoldFaction | null {
   if (civilizations === undefined) return 'roman'
   if (civilizations.length < 1 || civilizations.length > 20 || civilizations.some(civ => ![0, 1, 2, 3, 255].includes(civ))) return null
   const fixed = [...new Set(civilizations.filter(civ => civ !== 255))]
   if (fixed.length > 1) return null
-  return (['roman', 'egyptian', 'asian', 'amazon'] as const)[fixed[0] ?? 0] ?? null
+  const factions = ['roman', 'egyptian', 'asian', 'amazon'] as const
+  return fixed.length ? factions[fixed[0]!] ?? null : factions.includes(preferred) ? preferred : null
 }
 
 export function sandboxCandidate(entry: GoldMapEntry): boolean {

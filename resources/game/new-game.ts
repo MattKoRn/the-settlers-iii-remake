@@ -77,10 +77,10 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
  * Uses one matching civilization engineering profile, never the original mission script. */
-export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives = false): { session: Session, warnings: number } {
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives = false, preferredFaction: GoldFaction = 'roman'): { session: Session, warnings: number } {
   validateMapSeed(seed)
   const input = asset.input
-  const faction = originalMapFaction(input.players.map(player => player.civilization))
+  const faction = originalMapFaction(input.players.map(player => player.civilization), preferredFaction)
   if (!faction) throw new Error('This sandbox supports one to twenty players of a single civilization or free choice. Mixed-civilization maps are not ready.')
   const fixed = ['roman', 'egyptian', 'asian', 'amazon'].indexOf(faction)
   const profile = GOLD_FACTIONS[faction].profile

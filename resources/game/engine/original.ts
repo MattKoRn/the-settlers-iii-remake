@@ -128,6 +128,7 @@ export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, 
     s.buildings.push({ type, x: b.x, y: b.y })
     // Soldiers the map stations in a building arrive beside it and take their places in its garrison.
     for (const [key, count] of Object.entries(b.soldiers ?? {})) {
+      if (!/^(sword|archer|spear)[1-3]$/.test(key) || !Number.isInteger(count) || count < 0 || count > 15) throw new Error('Invalid original garrison record')
       if (!count) continue
       const profession = GARRISON[key.slice(0, -1)]!, rank = Number(key.slice(-1))
       if (!rules.military || !rules.professions.some(p => p.id === profession && p.soldier)) { note(`garrisoned ${profession} not in the ${rules.id} profile`, count); continue }
@@ -146,6 +147,9 @@ export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, 
   for (const stack of input.stacks) {
     const good = GOODS[stack.referenceName ?? ''] ?? (extendedGold ? GOLD_GOODS[stack.referenceName ?? ''] : undefined)
     if (!good || !rules.goods.includes(good)) { note(`pile ${stack.referenceName} not in the ${rules.id} profile`); continue }
+    // The source format permits empty stack records. They represent no
+    // goods and should not cause an otherwise playable map to be refused.
+    if (stack.amount === 0) continue
     piles.push({ good, x: stack.x, y: stack.y, amount: stack.amount })
   }
   // Maps without placed buildings (multiplayer starts) leave the opening to the start-resource setting,

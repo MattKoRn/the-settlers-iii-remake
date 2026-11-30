@@ -34,6 +34,10 @@ export function minimapPixels(o: Observation, options: MinimapOptions, slots: re
     else for (let c = 0; c < 3; c++) pixels[i + c] = Math.round((pixels[i + c]! * (255 - alpha) + rgb[c]! * alpha) / 255)
     pixels[i + 3] = 255
   }
+  // Palette colours are immutable; resolve them once instead of validating
+  // the same slot for every territory pixel on a large overview.
+  const palette = [NEUTRAL_RGB, ...slots.map((_, i) => playerRGB(slots, i + 1))]
+  const colorOf = (owner: number): RGB => palette[owner] ?? playerRGB(slots, owner)
   const kinds = new Map(o.rules.terrain.map(t => [t.id, t]))
   const colors = new Map(o.rules.terrain.filter(t => t.landscape).map(t => [t.id, t.landscape!.color.slice(1).match(/../g)!.map(c => Number.parseInt(c, 16)) as unknown as RGB]))
   for (let y = 0; y < o.height; y++) {
@@ -44,16 +48,16 @@ export function minimapPixels(o: Observation, options: MinimapOptions, slots: re
       put({ x, y }, options.territory === 'topographic' ? colors.get(terrain) ?? TERRAIN[terrain] ?? LAND : water ? SEA : LAND)
       // Player colours show who holds explored land; the other modes leave the land itself.
       const owner = o.view.owner[t]!
-      if (options.territory === 'players' && owner && !water) put({ x, y }, playerRGB(slots, owner), 150)
+      if (options.territory === 'players' && owner && !water) put({ x, y }, colorOf(owner), 150)
       // Fog: explored but not currently seen land is drawn darker.
       if (o.view.visible[t] !== 1) put({ x, y }, UNKNOWN, 90)
     }
   }
-  if (options.buildings) for (const b of [...o.view.buildings, ...(o.view.remembered?.buildings ?? [])]) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) put({ x: b.x + dx!, y: b.y + dy! }, playerRGB(slots, b.owner))
+  if (options.buildings) for (const b of [...o.view.buildings, ...(o.view.remembered?.buildings ?? [])]) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) put({ x: b.x + dx!, y: b.y + dy! }, colorOf(b.owner))
   if (options.settlers !== 'none') {
     for (const s of o.view.settlers) {
       if (s.inside || (options.settlers === 'military' && s.rank === undefined)) continue
-      put({ x: s.x, y: s.y }, playerRGB(slots, s.owner))
+      put({ x: s.x, y: s.y }, colorOf(s.owner))
     }
   }
   return pixels

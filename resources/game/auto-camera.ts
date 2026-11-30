@@ -3,7 +3,7 @@ import type { Settler } from './engine/state'
 export const CAMERA_TOUR_MS = 12000
 
 function rank(s: Settler, player: number): number {
-  if (s.owner !== player || s.inside || s.soldier?.treatment) return 0
+  if (s.owner !== player || s.inside || s.action === 'inside' || s.soldier?.treatment) return 0
   const soldier = s.soldier
   if (soldier && (soldier.attack > 0 || soldier.cooldown > 0)) return 4
   if (soldier && (soldier.order >= 0 || s.action === 'walking')) return 3

@@ -301,7 +301,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
   let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0
   let manualUntilTick = 0
-  const holdCamera = (): void => { cameraHoldUntil = performance.now() + 5000 }
+  const holdCamera = (): void => { const now = performance.now(); cameraHoldUntil = now + 5000; cameraTourAt = cameraHoldUntil + CAMERA_TOUR_MS }
   let ownAI: EconomicAI | null = null
   let rivals = new Map<number, Levels>()
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
@@ -340,7 +340,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     value.goldFactions = goldFactions; value.goldMaps = goldMaps; value.goldMapError = goldMapError
     value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
-    if (progress) { value.progress = progress.snapshot(); value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick }
+    if (progress) {
+      value.progress = progress.snapshot()
+      value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick
+      const focus = cameraFocusId === null ? undefined : session?.state.settlers.get(cameraFocusId)
+      value.progress.cameraSubject = !progress.view.autoCamera ? '' : performance.now() < cameraHoldUntil ? 'Manual control' : focus && focus.owner === me && !focus.inside && !focus.soldier?.treatment ? (session?.context.profession.get(focus.profession)?.name ?? focus.profession) : 'Settlement'
+    }
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
     update(value)
   }
@@ -868,9 +873,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
-    claimPeacefulUpgrade() {
+    claimPeacefulUpgrade(batch = false) {
       if (!ready || !session || !progress?.view.open || progress.view.offline) return
-      const notice = progress.claimPeaceful()
+      const notice = progress.claimPeaceful(batch ? 50 : 1)
       if (notice) report(notice)
     },
     toggleXbrz() {
@@ -934,7 +939,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       setupOpen = open || !session
       emit()
     },
-    async restartGoldMap(assetId: string, requestedSeed?: number, objectives = false) {
+    async restartGoldMap(assetId: string, requestedSeed?: number, objectives = false, preferredFaction: GoldFaction = 'roman') {
       if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.length) throw new Error('Original map sandbox is not ready.')
       const entry = goldMaps.find(map => map.asset === assetId)
       if (!entry) throw new Error('Choose a converted original map.')
@@ -942,10 +947,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (disposed) return
       if (asset.source.sha256 !== entry.sha256 || asset.source.path !== entry.path) throw new Error('Original map catalog and data do not match. Re-import the assets.')
       const seed = requestedSeed === undefined ? Number.parseInt(entry.sha256.slice(0, 8), 16) : validateMapSeed(requestedSeed)
-      const faction = originalMapFaction(asset.input.players.map(player => player.civilization))
+      const faction = originalMapFaction(asset.input.players.map(player => player.civilization), preferredFaction)
       if (!faction) throw new Error('This map needs a supported single civilization and one to twenty players.')
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
-      const result = createOriginalSandbox(asset, seed, objectives)
+      const result = createOriginalSandbox(asset, seed, objectives, preferredFaction)
       adopt(result.session); setupOpen = false; speed = 1
       report(`${objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()

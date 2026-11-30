@@ -207,3 +207,18 @@ test('peaceful settlements redeem banked intervals without granting extra drops'
   expect(p.claimPeaceful()).toBeNull()
   expect(total(p.view.levels)).toBe(2n)
 })
+
+
+test('peaceful batch claims spend at most fifty earned intervals and preserve the remainder', () => {
+  const p = new Progression(device(), 1000, () => 0)
+  p.activeTime(600 * 52 + 30)
+  expect(p.claimPeaceful(0)).toBeNull()
+  expect(p.claimPeaceful(100)).toContain('50 settlement upgrades')
+  expect(total(p.view.levels)).toBe(50n)
+  expect(p.snapshot().banked).toBe(2)
+  expect(p.snapshot().nextDropSeconds).toBe(570)
+  p.view.battle = true
+  expect(p.claimPeaceful(50)).toBeNull()
+  expect(p.kill()).not.toBeNull()
+  expect(p.snapshot().banked).toBe(1)
+})

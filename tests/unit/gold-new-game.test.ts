@@ -147,3 +147,24 @@ test('larger homogeneous original maps retain source player slots and restore', 
   expect(copy.checksum()).toBe(session.checksum())
   copy.dispose(); session.dispose()
 })
+
+
+test('all-free original maps accept the selected faction, while fixed maps keep their own', () => {
+  const asset = originalFixture()
+  asset.input.players.forEach(p => { p.civilization = 255 })
+  expect(originalMapFaction([255, 255], 'amazon')).toBe('amazon')
+  expect(originalMapFaction([0, 255], 'amazon')).toBe('roman')
+  const { session } = createOriginalSandbox(asset, 2, false, 'amazon')
+  expect(session.rules.id).toBe(GOLD_FACTIONS.amazon.profile.id)
+  expect(session.state.players.map(p => p.civilization)).toEqual(['amazon', 'amazon'])
+  expect(session.identity.content.id).toBe('gold-map-sandbox-v2:amazon:2-5')
+  session.dispose()
+})
+
+test('empty original stack records do not prevent sandbox startup', () => {
+  const asset = originalFixture()
+  const input = { ...asset.input, stacks: [{ x: 24, y: 25, referenceName: 'PLANK', amount: 0 }] }
+  const { session } = createOriginalSandbox({ ...asset, input }, 2)
+  expect(session.skipped).toEqual({})
+  session.dispose()
+})

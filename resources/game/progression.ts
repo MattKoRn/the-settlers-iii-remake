@@ -44,6 +44,7 @@ export interface ProgressView {
   open: boolean
   autoPlay: boolean
   autoCamera: boolean
+  cameraSubject: string
   battle: boolean
   manualOverride: boolean
   banked: number
@@ -51,7 +52,7 @@ export interface ProgressView {
   nextOfflineSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, cameraSubject: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -205,18 +206,20 @@ export class Progression {
   /** Each complete interval earns one banked drop, redeemed on a kill. */
   kill(): string | null { return this.redeem('kill') }
   /** Peaceful games have no kills; claim one existing banked interval instead. */
-  claimPeaceful(): string | null {
-    if (this.view.battle || this.view.offline) return null
-    return this.redeem('settlement')
+  claimPeaceful(requested = 1): string | null {
+    if (this.view.battle || this.view.offline || !Number.isSafeInteger(requested) || requested < 1) return null
+    return this.redeem('settlement', Math.min(50, requested))
   }
-  private redeem(source: 'kill' | 'settlement'): string | null {
-    if (this.active < DROP_SECONDS) return null
-    const drops: Levels = {}
-    this.roll(drops)
-    if (!Object.keys(drops).length) return null
-    this.active -= DROP_SECONDS
+  private redeem(source: 'kill' | 'settlement', requested = 1): string | null {
+    const count = Math.min(requested, Math.floor(this.active / DROP_SECONDS))
+    if (count < 1) return null
+    const drops: Levels = {}, choices = this.eligible()
+    let awarded = 0
+    for (; awarded < count && choices.length; awarded++) this.roll(drops, choices)
+    if (!awarded) return null
+    this.active -= awarded * DROP_SECONDS
     this.announce(drops, source); this.save()
-    return Object.keys(drops).length ? this.view.chat.at(-1) ?? null : null
+    return awarded > 1 ? 'Claimed ' + awarded + ' settlement upgrades. See upgrade chat for details.' : this.view.chat.at(-1) ?? null
   }
   /** For long absences, batch awards without replaying millions of ticks. No elapsed-time cap. */
   offlineDrops(seconds: number): Levels {
