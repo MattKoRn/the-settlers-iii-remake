@@ -29,7 +29,10 @@ export async function loadGoldMapCatalog(): Promise<GoldMapEntry[]> {
   const raw = await response.json() as { version?: number, playableMissionsVerified?: boolean, maps?: GoldMapEntry[] }
   if (raw?.version !== 1 || raw.playableMissionsVerified !== false || !Array.isArray(raw.maps) || raw.maps.length > 100000
     || raw.maps.some(map => !map || typeof map.path !== 'string' || !/^[a-f0-9]{64}$/.test(map.sha256) || (map.asset !== null && (typeof map.asset !== 'string' || !validMapAsset(map.asset))) || (map.civilizations !== undefined && (!Array.isArray(map.civilizations) || map.civilizations.length > 20 || map.civilizations.some(civ => !Number.isInteger(civ) || civ < 0 || civ > 255))))) throw new Error('The Gold map catalog is invalid.')
-  return raw.maps.map(entry => ({ ...entry, briefing: readOriginalBriefing(entry.briefing?.text, entry.briefing?.tip) }))
+  return raw.maps.map(({ briefing: original, ...entry }) => {
+    const briefing = readOriginalBriefing(original?.text, original?.tip)
+    return { ...entry, ...(briefing ? { briefing } : {}) }
+  })
 }
 
 export interface OriginalBriefing { text: string, tip: string }

@@ -221,17 +221,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     // zooming out. Original 100% rendering keeps its existing 2x backing grid.
     const scale = Math.max(0.5, Math.min(2, 2 ** Math.ceil(Math.log2(camera.zoom * 2))))
     if (terrainSession !== session || terrainPlayer !== options.player || chunkScale !== scale) { clearChunks(); terrainSession = session; terrainPlayer = options.player; chunkScale = scale }
-    // Enhanced mode softens enlarged sprite samples before the edge-aware
-    // pass. Keep the native pixel grid in original mode at zoom >= 1.
     // Avoid filtering directly from adjacent packed atlas frames at enlarged
     // zoom: edge-aware output handles enlargement without atlas color bleed.
     ctx!.imageSmoothingEnabled = camera.zoom < 1
     if (xbrz && ctx!.imageSmoothingEnabled) ctx!.imageSmoothingQuality = 'high'
     // Terrain chunks are rebuilt when terrain, territory or sight changes.
     const signature = `${state.navigation}:${Math.floor(state.tick / rules.visibility.interval)}`
-    // Bounds depend on perceived elevation, not animation time. Visibility
-    // changes increment navigation through changed(), as do ground edits.
-    const geometrySignature = `${state.navigation}:${Math.floor(state.tick / rules.visibility.interval)}`
+    // Mission reveals can update remembered height between ordinary fog
+    // passes. Keep bounds conservative until a dedicated geometry revision
+    // exists; navigation alone does not account for every perception change.
+    const geometrySignature = `${state.navigation}:${state.tick}`
     if (boundsSignature !== geometrySignature) { boundsCache.clear(); boundsSignature = geometrySignature }
     const z = camera.zoom
     const visible: { key: string, bounds: ReturnType<typeof chunkBounds> }[] = []
