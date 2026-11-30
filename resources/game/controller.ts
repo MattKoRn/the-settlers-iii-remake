@@ -7,12 +7,12 @@ import type { Renderer } from './renderer'
 import { useAnimationFrame } from '@stacksjs/stx/composables'
 import { createBrowserPlatform } from 'craft-native/browser'
 import { loadOriginalAssets } from './assets'
-import { createOriginalMusic, factionMusic, soundVariant } from './original-audio'
+import { activitySound, createOriginalMusic, factionMusic, soundVariant } from './original-audio'
 import type { OriginalAudio } from './original-audio'
 import type { Checkpoints } from './checkpoint'
 import { createCheckpoints } from './checkpoint'
 import type { EconomicAI } from './engine'
-import { AMAZON_ENGINEERING, createSession, DEFAULT_START, economicAI, findBuildingSite, findStart, generateMap, observe, PUBLISHED_RULES, restore, ROMAN_ENGINEERING, save, SaveError, statistics, stepAI, surveyedMineForecast, worldFromOriginal } from './engine'
+import { AMAZON_ENGINEERING, createSession, DEFAULT_START, economicAI, findBuildingSite, findStart, generateMap, observe, PUBLISHED_RULES, restore, ROMAN_ENGINEERING, save, SaveError, statistics, stepAI, surveyedMineForecast, toView, worldFromOriginal } from './engine'
 import { loadGoldMapCatalog, loadOriginalMap, originalMapFaction } from './maps'
 import type { GoldMapEntry } from './maps'
 import { createRenderer } from './renderer'
@@ -315,7 +315,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
   let speed = 1, message = 'Preparing original graphics and your settlement...', disposed = false, sound = false, soundPending = false
   const music = createOriginalMusic()
-  let originalAudio: OriginalAudio | null = null, soundSerial = 0
+  let originalAudio: OriginalAudio | null = null, soundSerial = 0, nextActivitySound = 0, lastActivitySubject = -1
   const startMusic = (): void => music.start(factionMusic(originalAudio, session?.state.players.find(p => p.id === me)?.civilization))
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
   let goldFactions: GoldFaction[] = [], goldMaps: GoldMapEntry[] = [], goldMapError = ''
@@ -439,6 +439,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
     if (sound) startMusic()
+    nextActivitySound = 0; lastActivitySubject = -1
     originalBriefing = null; originalDiagnostics = []; overviewSource = null
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; cameraPinnedUntil = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
@@ -648,6 +649,35 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (!sound || !platform) return
     const file = soundVariant(originalAudio, effectGroups[name] ?? -1, soundSerial++, name + '.wav')
     void platform.call('Audio', 'play', [name, `/assets/settlers-original/${file}`, { volume: 0.3 }], lifetime.signal).catch(() => {})
+  }
+
+  // At most one nearby activity clip per 1.5 seconds; no simulation RNG,
+  // hidden enemy activity, or per-frame audio allocation.
+  const playActivity = (now: number): void => {
+    if (!sound || !platform || !session || !originalAudio || document.hidden || now < nextActivitySound) return
+    nextActivitySound = now + 1500
+    const { map, players, settlers } = session.state, viewer = players.find(p => p.id === me)
+    if (!viewer) return
+    const width = canvas.clientWidth, height = canvas.clientHeight
+    if (!width || !height) return
+    let first: { id: number, group: number } | undefined, following: typeof first
+    for (const settler of settlers.values()) {
+      if (settler.inside || settler.action === 'inside' || settler.soldier?.treatment) continue
+      const group = activitySound(settler.profession, settler.action, !!settler.soldier?.cooldown)
+      if (group === undefined || !originalAudio.groups[String(group)]?.length) continue
+      const tile = settler.y * map.width + settler.x
+      if (!viewer.visible[tile]) continue
+      const point = renderer.screen(toView(settler.x, settler.y, map.elevation[tile]!))
+      if (point.x < 0 || point.x > width || point.y < 0 || point.y > height) continue
+      if (!first || settler.id < first.id) first = { id: settler.id, group }
+      if (settler.id > lastActivitySubject && (!following || settler.id < following.id)) following = { id: settler.id, group }
+    }
+    const subject = following ?? first
+    if (!subject) return
+    const file = soundVariant(originalAudio, subject.group, soundSerial++)
+    if (!file) return
+    lastActivitySubject = subject.id
+    void platform.call('Audio', 'play', ['activity', `/assets/settlers-original/${file}`, { volume: 0.16 }], lifetime.signal).catch(() => {})
   }
 
   const act = (): void => {
@@ -877,6 +907,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         }
         emit()
       }
+      playActivity(performance.now())
       sinceMinimap += delta
       if (sinceMinimap >= (session.state.map.width * session.state.map.height > 65536 ? 1000 : 500)) { sinceMinimap = 0; drawOverview() }
       if (sinceSave >= 30000) { sinceSave = 0; void persist() }

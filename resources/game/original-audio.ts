@@ -33,6 +33,15 @@ export function soundVariant(audio: OriginalAudio | null, group: number, serial:
   return files?.length ? files[serial % files.length] : fallback
 }
 
+// Known group labels in the pinned SoundManager reference. Do not guess IDs
+// for professions without a documented sample.
+const WORK_GROUPS: Record<string, number> = { woodcutter: 0, builder: 1, digger: 2, stonecutter: 3, sawyer: 5, toolsmith: 6, weaponsmith: 7, farmer: 8, fisher: 15, geologist: 24 }
+const COMBAT_GROUPS: Record<string, number> = { swordsman: 30, bowman: 33, pikeman: 34 }
+export function activitySound(profession: string, action: string, fighting: boolean): number | undefined {
+  if (fighting) return COMBAT_GROUPS[profession]
+  return action === 'working' ? WORK_GROUPS[profession] : undefined
+}
+
 /** Streaming one track at a time, with bounded recovery from missing media.
  * Invoked from the sound button's user gesture; no autoplay on page load. */
 export function createOriginalMusic() {

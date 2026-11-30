@@ -440,7 +440,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     console.log(`Gold audio: ${samples.length} decoded samples, ${tracks.length}/13 soundtrack tracks; ${diagnostics.length} diagnostics.`)
   }
   await Bun.write(resolve(output, 'sounds.json'), JSON.stringify(soundFiles, null, 2))
-  addOutput('sounds.json', ['generated-metadata'], [soundInput], ['Names and source group selectors for converted PCM WAV files'])
+  addOutput('sounds.json', ['generated-metadata'], [soundInput, ...(gogPath ? ['reference:jsettlers.graphics/src/main/java/jsettlers/graphics/sound/SoundManager.java'] : [])], [gogPath ? 'Names and source group selectors for all valid converted PCM WAV variants' : 'Names and source group selectors for six converted PCM WAV files'])
   // The demo's Roman tutorial map, decoded once so the browser can build an engine world from it.
   // Original codes are kept; resources/game/engine/original.ts maps them with reference-remake evidence.
 

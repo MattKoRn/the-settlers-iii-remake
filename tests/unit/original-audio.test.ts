@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Buffer } from 'node:buffer'
 import { isOggTrack, readSoundBank, soundWav } from '../../scripts/lib/s3-sound'
-import { factionMusic, parseOriginalAudio, soundVariant } from '../../resources/game/original-audio'
+import { activitySound, factionMusic, parseOriginalAudio, soundVariant } from '../../resources/game/original-audio'
 
 test('original bank preserves PCM variants and rejects corrupt offsets without losing valid clips', () => {
   const bytes = Buffer.alloc(1024)
@@ -43,4 +43,11 @@ test('soundtrack selection follows available faction tracks with safe fallback',
   expect(soundVariant(null, 69, 0, 'birds.wav')).toBe('birds.wav')
   expect(() => parseOriginalAudio({ ...audio, tracks: ['../secret.ogg'] })).toThrow()
   expect(() => parseOriginalAudio({ ...audio, groups: { '1': ['../bad.wav'] } })).toThrow()
+})
+
+test('activity clips use known sound IDs without inventing idle or unknown-profession sounds', () => {
+  expect(activitySound('woodcutter', 'working', false)).toBe(0)
+  expect(activitySound('builder', 'walking', false)).toBeUndefined()
+  expect(activitySound('bowman', 'walking', true)).toBe(33)
+  expect(activitySound('carrier', 'working', false)).toBeUndefined()
 })
