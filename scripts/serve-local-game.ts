@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { byteRange } from './lib/http-range'
 
 const root = resolve(import.meta.dir, '../dist-mod')
 const port = 3450
@@ -30,9 +31,20 @@ Bun.serve({
     for (const candidate of [target, target + '.html', resolve(target, 'index.html')]) {
       const file = Bun.file(candidate)
       if (!await file.exists()) continue
-      return new Response(request.method === 'HEAD' ? null : file, {
-        headers: { 'Content-Type': file.type || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' },
-      })
+      const headers = new Headers({ 'Content-Type': candidate.toLowerCase().endsWith('.ogg') ? 'audio/ogg' : file.type || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes', 'Content-Length': String(file.size) })
+      // Range is defined for GET; without an entity validator, If-Range must
+      // fall back to a complete response. The server remains loopback only.
+      const range = request.method === 'GET' && !request.headers.has('If-Range') ? byteRange(request.headers.get('Range'), file.size) : null
+      if (range === 'unsatisfiable') {
+        headers.set('Content-Range', `bytes */${file.size}`); headers.set('Content-Length', '0')
+        return new Response(null, { status: 416, headers })
+      }
+      if (range) {
+        headers.set('Content-Range', `bytes ${range.start}-${range.end}/${file.size}`)
+        headers.set('Content-Length', String(range.end - range.start + 1))
+        return new Response(file.slice(range.start, range.end + 1), { status: 206, headers })
+      }
+      return new Response(request.method === 'HEAD' ? null : file, { headers })
     }
     return new Response('Not found', { status: 404 })
   },

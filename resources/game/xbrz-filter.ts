@@ -7,9 +7,10 @@ const MAX_OUTPUT_PIXELS = 16_777_216
 export const MAX_XBRZ_INPUT_PIXELS = MAX_OUTPUT_PIXELS / 4
 
 /** Fit the 2x output to both the pixel budget and actual GPU dimensions. */
-export function xbrzInputScale(width: number, height: number, maxTexture: number, maxViewportWidth: number, maxViewportHeight: number): number {
+export function xbrzInputScale(width: number, height: number, maxTexture: number, maxViewportWidth: number, maxViewportHeight: number, deviceRatio = 1): number {
   const w = Math.max(1, Math.ceil(width)), h = Math.max(1, Math.ceil(height))
-  return Math.min(1, Math.sqrt(MAX_XBRZ_INPUT_PIXELS / (w * h)), maxTexture / w, maxTexture / h, Math.floor(maxViewportWidth / 2) / w, Math.floor(maxViewportHeight / 2) / h)
+  const desired = Number.isFinite(deviceRatio) ? Math.max(1, Math.min(1.5, deviceRatio / 2)) : 1
+  return Math.min(desired, Math.sqrt(MAX_XBRZ_INPUT_PIXELS / (w * h)), maxTexture / w, maxTexture / h, Math.floor(maxViewportWidth / 2) / w, Math.floor(maxViewportHeight / 2) / h)
 }
 
 export function createXbrzFilter(source: HTMLCanvasElement) {
@@ -70,7 +71,7 @@ export function createXbrzFilter(source: HTMLCanvasElement) {
     const inputRes = gl.getUniformLocation(program, 'uInputRes')
     source.insertAdjacentElement('afterend', output)
     return {
-      inputScale: (width: number, height: number): number => xbrzInputScale(width, height, maxTexture, maxViewport[0]!, maxViewport[1]!),
+      inputScale: (width: number, height: number): number => xbrzInputScale(width, height, maxTexture, maxViewport[0]!, maxViewport[1]!, source.ownerDocument.defaultView?.devicePixelRatio ?? 1),
       draw(): boolean {
         if (disposed || lost || gl.isContextLost()) return false
         const w = source.width, h = source.height, ow = w * 2, oh = h * 2

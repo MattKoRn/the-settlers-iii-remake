@@ -514,7 +514,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const readyGeologist = geologists.find(s => !s.inside && !s.cargo && s.action !== 'walking' && (!s.busy || s.diagnostic === 'duty complete'))
       const idle = readyGeologist !== undefined
       const surveyedTiles = new Set(o.view.signs.map(sign => sign.tile))
-      const missing = ['coal', 'ironore'].some(good => !o.view.signs.some(sign => sign.good === good && sign.amount > 0))
+      const missing = ['coal', 'ironore'].some(good => !o.view.signs.some(sign => sign.good === good && sign.amount > 0 && (o.view.owner[sign.tile] === 0 || o.view.owner[sign.tile] === o.player)))
       // A hammer a building is waiting for is not taken for a geologist: count unstaffed buildings whose worker uses one.
       const tools = new Map(o.rules.professions.map(p => [p.id, p.tool])), workers = new Map(o.rules.buildings.map(b => [b.id, b.worker]))
       const awaited = o.view.buildings.filter(b => b.owner === o.player && !b.suspended && !b.worker && !demolishing.has(b.id) && (b.phase !== 'active' || tools.get(workers.get(b.type) ?? '') === 'hammer')).length
@@ -580,7 +580,10 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const armyShort = !!options.military && have('barracks') > 0 && (o.view.professions.carrier ?? 0) < reserve + 5
       const incoming = o.view.buildings.some(b => b.owner === o.player && !demolishing.has(b.id) && !b.suspended && o.rules.buildings.some(rule => rule.id === b.type && rule.residents) && (b.phase !== 'active' || (b.residentsRemaining ?? 0) > 0))
       const housing: Want[] = (shortHanded || armyShort) && !incoming ? [{ building: 'small-residence', count: Math.min(8, have('small-residence') + 1), near: holdings }] : []
-      const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...housing, ...policy]
+      const hungryMines = diagnosis.filter(d => d.kind === 'food').length
+      const extraFish = hungryMines >= 2 && !o.rules.foods.some(g => free(o, g) > 0)
+        && o.view.buildings.some(b => b.owner === o.player && b.type === 'fisher' && b.phase === 'active' && !b.suspended && b.worker && !b.shortage)
+      const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: extraFish ? 2 : 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...housing, ...policy]
       for (const want of ordered as Want[]) {
         if (!o.rules.buildings.some(rule => rule.id === want.building) || have(want.building) >= want.count || (want.when && !want.when(o, have))) continue
         // An unaffordable building cannot be placed this cadence; don't scan

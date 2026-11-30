@@ -350,7 +350,8 @@ const WORK_EQUIVALENTS: Readonly<Record<string, string>> = {
 export function workTicks(ctx: Context, owner: number, building: string, ticks: number): number {
   const mod = modifiers.get(ctx)
   if (!mod) return ticks
-  const n = Math.min(50, Number(mod.levels(owner)['work:' + (WORK_EQUIVALENTS[building] ?? building)] ?? 0))
+  const raw = Number(mod.levels(owner)['work:' + (WORK_EQUIVALENTS[building] ?? building)] ?? 0)
+  const n = Number.isNaN(raw) ? 0 : Math.max(0, Math.min(50, raw))
   return Math.max(1, Math.ceil(ticks * (100 - n) / 100))
 }
 export function recordUpgradeKill(ctx: Context, killer: number, victim: number): void {

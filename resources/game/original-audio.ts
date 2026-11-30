@@ -30,7 +30,7 @@ export function factionMusic(audio: OriginalAudio | null, faction?: string): str
 }
 export function soundVariant(audio: OriginalAudio | null, group: number, serial: number, fallback?: string): string | undefined {
   const files = audio?.groups[String(group)]
-  return files?.length ? files[serial % files.length] : fallback
+  return files?.length && Number.isSafeInteger(serial) ? files[((serial % files.length) + files.length) % files.length] : fallback
 }
 
 // Known group labels in the pinned SoundManager reference. Do not guess IDs
@@ -70,8 +70,13 @@ export function createOriginalMusic() {
     }
     function play(): void {
       const sequence = ++attempt
-      const fail = (): void => { if (token === generation && sequence === attempt) next(true) }
-      audio.onended = () => { if (sequence === attempt) next() }
+      let settled = false
+      const finish = (failed: boolean): void => {
+        if (settled || token !== generation || sequence !== attempt) return
+        settled = true; next(failed)
+      }
+      const fail = (): void => finish(true)
+      audio.onended = () => finish(false)
       audio.onerror = fail
       audio.src = PREFIX + tracks[index]!
       void audio.play().catch(error => {

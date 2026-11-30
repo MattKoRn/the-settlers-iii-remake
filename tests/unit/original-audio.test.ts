@@ -51,3 +51,9 @@ test('activity clips use known sound IDs without inventing idle or unknown-profe
   expect(activitySound('bowman', 'walking', true)).toBe(33)
   expect(activitySound('carrier', 'working', false)).toBeUndefined()
 })
+
+test('sound variants remain safe when the sequence counter is invalid or negative', () => {
+  const audio = parseOriginalAudio({ version: 1, groups: { '1': ['build.wav', 'sfx-1-1.wav'] }, tracks: [], diagnostics: [] })
+  expect(soundVariant(audio, 1, -1)).toBe('sfx-1-1.wav')
+  expect(soundVariant(audio, 1, NaN, 'build.wav')).toBe('build.wav')
+})

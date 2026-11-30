@@ -93,3 +93,9 @@ test('a quiet settlement tour can rotate idle guards without stealing battle foc
   expect(chooseCameraTarget(guards, 1, 5, true)?.id).toBe(2)
   expect(chooseCameraTarget(guards, 1, 2)?.id).toBe(2)
 })
+
+test('a carrier waiting briefly with cargo remains an active camera subject', () => {
+  const carrier = subject(3, 'waiting', { cargo: 'plank' })
+  const guard = subject(2, 'idle', { soldier })
+  expect(chooseCameraTarget([guard, carrier], 1, 3)?.id).toBe(3)
+})

@@ -16,3 +16,10 @@ test('large and wide displays fit the GPU and total output budget', () => {
     expect(ih * 2).toBeLessThanOrEqual(vy)
   }
 })
+
+test('high-density screens gain detail within the existing output budget', () => {
+  expect(xbrzInputScale(800, 600, 8192, 8192, 8192, 3)).toBe(1.5)
+  expect(xbrzInputScale(800, 600, 8192, 8192, 8192, 2)).toBe(1)
+  const scale = xbrzInputScale(3840, 2160, 8192, 8192, 8192, 3)
+  expect(Math.floor(3840 * scale) * Math.floor(2160 * scale)).toBeLessThanOrEqual(MAX_XBRZ_INPUT_PIXELS)
+})

@@ -16,6 +16,7 @@ function rank(s: Settler, player: number): number {
   if (soldier && (soldier.cooldown > 0 || (soldier.attack > 0 && s.action !== 'walking'))) return 4
   if (soldier && (soldier.attack > 0 || soldier.order >= 0 || s.action === 'walking')) return 3
   if (s.action === 'walking' || s.action === 'working') return 2
+  if (s.action === 'waiting' && s.cargo) return 2
   return soldier ? 1 : 0
 }
 
