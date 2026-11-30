@@ -21,6 +21,8 @@ import { BUILDING_MENU } from './menus'
 import { createTroops } from './troops'
 import { RIVAL_MISSION } from './skirmish'
 import { validateMapSeed } from './setup'
+import { GOLD_FACTIONS, startGoldGame } from './new-game'
+import type { GoldFaction, GoldGameSetup } from './new-game'
 import { prepareDemolition } from './demolition'
 import { militaryOrders } from './engine/ai'
 import { computerLevels, emptyProgress, formatNumber, installModifiers, Progression } from './progression'
@@ -120,8 +122,10 @@ function baseSnapshot(session: Session | null, selected: number | null, message:
   }
 }
 
+const sessionFaction = (session: Session | null): string => session?.state.players[0]?.civilization ?? 'roman'
+
 export function snapshot(...args: Parameters<typeof baseSnapshot>) {
-  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false }
+  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
 }
 
 /** The Goods and Settlers menus' settings: urgent orders and priorities for smiths, transport order, and occupation limits. */
@@ -290,13 +294,15 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const link = options.match, me = link?.player ?? PLAYER
   const device = (): Storage | null => { try { return window.localStorage } catch { return null } }
   const progress = !link && !options.guest && options.progression !== false ? new Progression(device()) : null
-  const modal = (): boolean => !!(progress?.view.open || progress?.view.offline)
+  let setupOpen = false
+  const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
   let progressHeartbeat = 0, profileHidden = false
   let ownAI: EconomicAI | null = null
   let rivals = new Map<number, Levels>()
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
   let speed = 1, message = 'Preparing original graphics and your settlement...', disposed = false, sound = false, soundPending = false
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
+  let goldFactions: GoldFaction[] = []
   let playerCatalog: PlayerSlotCatalog = [], playerSlots: readonly number[] = DEFAULT_PLAYER_SLOTS
   let prototypeKept = false
   // Computer players act through the same command queue as the person playing.
@@ -326,6 +332,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     const value = snapshot(session, selected, message, modal() ? 0 : speed, tool, sound, ready && assetsReady, troops.selected().length, me)
     value.xbrz = renderer.xbrzEnabled()
+    value.goldFactions = goldFactions
+    value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
     if (progress) value.progress = progress.snapshot()
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
@@ -387,6 +395,10 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     renderer.setPlayerSlots(playerSlots)
   }
   const adopt = (next: Session): void => {
+    if (assetsReady && next.state.players.some(p => (p.civilization === 'egyptian' || p.civilization === 'asian') && !goldFactions.includes(p.civilization))) {
+      next.dispose()
+      throw new Error('This save requires the original GOG civilization graphics. Run Setup-Mod.bat with your GOG installation before restoring it.')
+    }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
     troops = createTroops(() => session, me)
@@ -413,7 +425,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (ready && assetsReady && message.startsWith('Preparing')) message = 'Choose a building, then click open ground inside your border.'
     emit()
   }
-  const assetsLoaded = loadOriginalAssets().then(atlas => { if (disposed) return false; renderer.setAssets(atlas); playerCatalog = atlas.playerSlots; assetsReady = true; drawOverview(); finishBoot(); return true }).catch(error => { if (!disposed) { assetsReady = false; console.warn('Game graphics failed to load.', error); failBoot('The game graphics could not be loaded. Check your connection and try again.') }; return false })
+  const assetsLoaded = loadOriginalAssets().then(atlas => { if (disposed) return false; renderer.setAssets(atlas); playerCatalog = atlas.playerSlots; goldFactions = atlas.goldFactions ?? []; assetsReady = true; drawOverview(); finishBoot(); return true }).catch(error => { if (!disposed) { assetsReady = false; console.warn('Game graphics failed to load.', error); failBoot('The game graphics could not be loaded. Check your connection and try again.') }; return false })
 
   const send = (type: string, fields: Record<string, unknown>): string | null => {
     if (!session) return 'The settlement is not ready.'
@@ -567,14 +579,16 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       try { adopt(resumed); message = 'Welcome back. Your settlement has been restored.' }
       catch (error) { failBoot(error instanceof Error ? error.message : 'Could not restore player colors.'); return }
     }
-    if (!session) { try { adopt(newSession(1 + Math.floor(Math.random() * 1_000_000))) } catch (error) { failBoot(error instanceof Error ? error.message : 'Could not start a settlement.'); return } }
+    if (!session && !goldFactions.length) { try { adopt(newSession(1 + Math.floor(Math.random() * 1_000_000))) } catch (error) { failBoot(error instanceof Error ? error.message : 'Could not start a settlement.'); return } }
+    if (!session && goldFactions.length) { setupOpen = true; message = 'Choose your civilization and configure a new game.' }
     ready = true
     host.emit((type, payload) => { if (type === 'APP_STATE' && (payload as { state: string }).state === 'background') void persist() })
     finishBoot()
   }).catch(async () => {
     if (link) { await joinMatch(); return }
     if (!await assetsLoaded || disposed) return
-    if (!session) { try { adopt(newSession(1 + Math.floor(Math.random() * 1_000_000))) } catch (error) { failBoot(error instanceof Error ? error.message : 'Could not start a settlement.'); return } }
+    if (!session && !goldFactions.length) { try { adopt(newSession(1 + Math.floor(Math.random() * 1_000_000))) } catch (error) { failBoot(error instanceof Error ? error.message : 'Could not start a settlement.'); return } }
+    if (!session && goldFactions.length) { setupOpen = true; message = 'Choose your civilization and configure a new game.' }
     ready = true; report('Device storage is unavailable. You can play, but this settlement cannot be saved.')
   })
   const play = (name: string): void => { if (sound && platform) void platform.call('Audio', 'play', [name, `/assets/settlers-original/${name}.wav`, { volume: 0.3 }], lifetime.signal).catch(() => {}) }
@@ -882,6 +896,19 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       tool = `work-area:${building.id}`; cursor = { x: area.x, y: area.y }; thief = null; troops.clear()
       report('Choose the working area on the map, or use arrow keys and Enter. Escape cancels.')
       canvas.focus()
+    },
+    setNewGameSetup(open: boolean) {
+      if (!ready || link || options.guest || !goldFactions.length) return
+      setupOpen = open || !session
+      emit()
+    },
+    async restartGold(setup: GoldGameSetup) {
+      if (!ready || !assetsReady || disposed || link || options.guest) throw new Error('New-game setup is not ready.')
+      if (!goldFactions.includes(setup.faction)) throw new Error('That civilization requires its original GOG building graphics.')
+      const next = startGoldGame(setup)
+      adopt(next); setupOpen = false; speed = 1
+      report(`Playing the ${GOLD_FACTIONS[setup.faction].name} on a ${setup.size} × ${setup.size} generated map with ${setup.opponents} computer opponent(s).`)
+      void persist()
     },
     async restart(landscape: Landscape = 'generated', requestedSeed?: number) {
       if (!ready) return

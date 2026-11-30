@@ -6,9 +6,11 @@ import { geologistImages } from './geologist-images'
 import { surveySigns } from './survey-signs'
 import { borderPostImage } from './border-posts'
 import { arrowImages } from './arrow-images'
+import { availableGoldFactions } from './new-game'
+import type { GoldFaction } from './new-game'
 
 export interface AtlasFrame { key: string, frame: number, x: number, y: number, width: number, height: number, offsetX: number, offsetY: number, torso?: string | null, shadow?: string | null }
-export interface Atlas { image: HTMLImageElement, frames: Map<string, AtlasFrame[]>, playerSlots: PlayerSlotCatalog }
+export interface Atlas { image: HTMLImageElement, frames: Map<string, AtlasFrame[]>, playerSlots: PlayerSlotCatalog, goldFactions?: GoldFaction[] }
 /** Index original layers once for the browser and build verifier. */
 export function indexAtlasFrames(sprites: readonly AtlasFrame[], width: number, height: number): Map<string, AtlasFrame[]> {
   // Match the published PNG decoder's 256 MiB per-buffer RGBA ceiling.
@@ -37,7 +39,7 @@ export function indexAtlasFrames(sprites: readonly AtlasFrame[], width: number, 
 export async function loadOriginalAssets(): Promise<Atlas> {
   const response = await fetch('/assets/settlers-original/manifest.json', { cache: 'no-cache' })
   if (!response.ok) throw new Error('Original game assets are missing. Run bun run assets:import before starting the game.')
-  const manifest = await response.json() as { version: number, atlas: string, width: number, height: number, sprites: AtlasFrame[], playerSlots: unknown }
+  const manifest = await response.json() as { version: number, atlas: string, width: number, height: number, sprites: AtlasFrame[], playerSlots: unknown, source?: { edition?: unknown } }
   if (manifest?.version !== 3 || !/^sprites\.[a-f0-9]{64}\.png$/.test(manifest.atlas) || !Array.isArray(manifest.sprites)) throw new Error('The game asset manifest is invalid.')
   const frames = indexAtlasFrames(manifest.sprites, manifest.width, manifest.height)
   for (const key of REFERENCE_TERRAIN.positions.map((_, image) => materialKey(image))) if (!frames.get(key)?.some(frame => frame.width && frame.height)) throw new Error(`Original terrain material is missing: ${key}`)
@@ -60,5 +62,6 @@ export async function loadOriginalAssets(): Promise<Atlas> {
     const images = frames.get(expected.key)
     if (images?.length !== expected.frames || images.some((frame, index) => frame.frame !== index || frame.shadow !== `shadow:${expected.key}`)) throw new Error(`Original arrow images are missing or invalid: ${expected.key}`)
   }
-  return { image, frames, playerSlots: validatePlayerSlotCatalog(manifest.playerSlots) }
+  const goldFactions = availableGoldFactions(manifest.source?.edition, key => !!frames.get(key)?.some(frame => frame.width > 0 && frame.height > 0))
+  return { image, frames, playerSlots: validatePlayerSlotCatalog(manifest.playerSlots), goldFactions }
 }

@@ -8,6 +8,8 @@ import { controlLayout } from '../game/control-layout'
 import { chooseMenu, initialMenu, LABELS, menuImage, MENUS, openMenu } from '../game/menus'
 import type { Game, MountOptions } from '../game/controller'
 import { parseMapSeed } from '../game/setup'
+import { GOLD_FACTIONS, GOLD_SIZES } from '../game/new-game'
+import type { GoldFaction, GoldSize } from '../game/new-game'
 import { goodIcon, goodName } from '../game/good-icons'
 import { matchLink, showMatch } from '../game/multiplayer'
 import { duration, formatNumber, UPGRADES } from '../game/progression'
@@ -57,6 +59,40 @@ function confirmDemolition(): void {
 }
 const seedDraft = state('')
 const seedError = state('')
+const goldFaction = state<GoldFaction>('roman')
+const goldSize = state<GoldSize>(128)
+const goldOpponents = state(1)
+const goldBusy = state(false)
+const goldChoices = derived(() => view().goldFactions)
+function openRestart(): void {
+  if (confirmRestart()) { closeRestart(); return }
+  if (goldChoices().length) {
+    seedDraft.set(''); seedError.set('')
+    const current = view().civilization as GoldFaction
+    goldFaction.set(goldChoices().includes(current) ? current : goldChoices()[0]!)
+    game?.setNewGameSetup(true)
+  }
+  confirmRestart.set(true)
+}
+function closeRestart(): void {
+  if (goldBusy() || view().newGameRequired) return
+  confirmRestart.set(false); game?.setNewGameSetup(false)
+}
+async function startGold(): Promise<void> {
+  if (!game || goldBusy()) return
+  goldBusy.set(true)
+  try {
+    const seed = parseMapSeed(seedDraft())
+    seedError.set('')
+    const faction = goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0]
+    if (!faction) throw new Error('No complete GOG civilization graphics were imported.')
+    await game.restartGold({ faction, size: goldSize(), opponents: goldOpponents(), seed })
+    confirmRestart.set(false); selectedTool.set('')
+    void nextTick(() => map.current?.focus())
+  }
+  catch (error) { seedError.set(error instanceof Error ? error.message : 'Could not start the game.'); void nextTick(() => seedInput.current?.focus()) }
+  finally { goldBusy.set(false) }
+}
 // An online match is addressed by its code in the URL; its absence is the ordinary single-player game.
 const room = String(useRoute().query.room ?? '').trim().toUpperCase()
 const online = room !== ''
@@ -128,7 +164,7 @@ onDestroy(() => game?.dispose())
     <header class="flex gap-4 items-center justify-between px-5 masthead">
       <a href="/" class="flex gap-3 items-center brand" aria-label="The Settlers III Remake home">
         <span class="brand-mark i-hugeicons-castle-01" aria-hidden="true"></span>
-        <span><strong>The Settlers <span class="roman">III</span></strong><small>ROMAN SETTLEMENT</small></span>
+        <span><strong>The Settlers <span class="roman">III</span></strong><small>{{ view().civilization.toUpperCase() }} SETTLEMENT</small></span>
       </a>
       <div class="flex gap-5 items-center campaign"><span class="campaign-name">{{ view().map }}</span><span :if="online" id="match-sync" class="online-badge" title="Online match" :data-turn="view().match?.turn" :data-verified="view().match?.verified" :data-resyncs="view().match?.resyncs" :data-buildings="view().match?.buildings" :data-connected="view().match?.connected"><span class="i-hugeicons-user-multiple" aria-hidden="true"></span><span class="room-code">{{ room }}</span><span :if="opponent()" class="opponent">vs {{ opponent() }}</span><span class="sync-dot" :class="view().match?.connected === false ? 'is-down' : ''" :title="view().match?.connected === false ? 'Reconnecting' : 'In step with the server'"></span></span><span class="day">{{ view().time }}</span></div>
       <nav class="flex gap-2 items-center" aria-label="Settlement controls">
@@ -137,7 +173,7 @@ onDestroy(() => game?.dispose())
         <button type="button" class="quiet-button" :disabled="!view().ready" :aria-pressed="view().sound" @click="game?.toggleSound()">{{ view().sound ? 'Sound on' : 'Sound off' }}</button>
         <button ref="guideButton" type="button" class="quiet-button" @click="showGuide.set(!showGuide())" :aria-expanded="showGuide()">Guide</button>
          <a :if="online" href="/multiplayer" class="leave-match quiet-button" title="Leave the match and return to the lobby">Leave match</a>
-        <button :if="!online" type="button" class="new-island quiet-button" :disabled="!view().ready" aria-haspopup="dialog" :aria-expanded="confirmRestart()" @click="confirmRestart.set(!confirmRestart())">New settlement</button>
+        <button :if="!online" type="button" class="new-island quiet-button" :disabled="!view().ready" aria-haspopup="dialog" :aria-expanded="confirmRestart()" @click="openRestart()">New settlement</button>
       </nav>
     </header>
 
@@ -161,7 +197,7 @@ onDestroy(() => game?.dispose())
           <p>{{ view().outcome === 'won' ? 'Your opponent holds no castle or tower. The land is yours.' : 'You hold no castle or tower. The land has fallen.' }}</p>
           <a href="/multiplayer" class="quiet-button">Back to the lobby</a>
         </div>
-        <div class="map-caption"><span class="map-location">{{ view().map }}</span><span>{{ view().map === 'Original tutorial map' ? 'Original T1 tutorial map from the Amazons demo' : view().map === 'Computer rival' ? 'A computer economy and army grow to the east by the same rules' : 'A generated landscape, not an original map' }}</span><span class="map-seed" :if="view().seed !== null">Map seed {{ view().seed }}</span></div>
+        <div class="map-caption"><span class="map-location">{{ view().map }}</span><span>{{ view().map === 'Original tutorial map' ? 'Original T1 tutorial map' : view().map === 'Computer rival' ? 'Computer settlements build economies and armies by the same rules' : 'A generated landscape, not an original map' }}</span><span class="map-seed" :if="view().seed !== null">Map seed {{ view().seed }}</span></div>
         <div class="flex gap-1 map-controls" aria-label="Simulation speed">
           <button type="button" class="map-button" @click="game?.home()" title="Center on the castle (H)" aria-label="Center on the castle"><span class="i-hugeicons-location-01" aria-hidden="true"></span></button>
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 0" @click="game?.speed(view().speed === 0 ? 1 : 0)" aria-label="Pause or resume simulation">{{ view().speed === 0 ? 'Play' : 'Pause' }}</button>
@@ -191,16 +227,31 @@ onDestroy(() => game?.dispose())
           <p class="guide-note">Credit: The Settlers III is a game by Blue Byte, published by Ubisoft. Its original graphics and sound, from the free Amazons demo, are shown here by an unofficial, non-commercial fan project and belong to their owners. See the <a href="/credits">credits</a>; rights holders can reach chris@stacksjs.com.</p>
           <button type="button" class="primary-button" @click="closeGuide()">Back to the settlement</button>
         </div>
-        <Dialog :open="confirmRestart()" @close="confirmRestart.set(false)" className="restart-dialog">
+        <Dialog :open="(confirmRestart() || view().newGameRequired) && view().progress.offline === null" @close="closeRestart()" className="restart-dialog">
           <DialogBackdrop />
           <DialogPanel :flush="true" variant="center" className="restart-panel">
-          <DialogTitle as="h2">Start a new settlement?</DialogTitle><p>This replaces the settlement saved on this device. {{ view().prototypeKept ? 'Your Riverlands prototype save stays untouched.' : '' }}</p>
-          <p>The original tutorial map brings its own Roman tower, settlers and goods. Its tutorial script and rival are not played yet. A computer rival builds its own economy and army with the same commands you use, scouts your land and attacks the towers it finds. Capture all enemy castles and towers to win. Losing your last castle or tower ends the match in defeat.</p>
+          <DialogTitle as="h2">{{ goldChoices().length ? 'New game setup — Gold Edition' : 'Start a new settlement?' }}</DialogTitle>
+          <p :if="!view().newGameRequired">This replaces the settlement saved on this device. {{ view().prototypeKept ? 'Your Riverlands prototype save stays untouched.' : '' }}</p>
+          <div :if="goldChoices().length" class="gold-setup">
+            <p>Original GOG graphics detected. Choose your civilization, random map size and computer opponents.</p>
+            <fieldset><legend>Your civilization</legend><div class="flex flex-wrap gap-2">
+              <button :for="faction in goldChoices()" type="button" class="quiet-button" :aria-pressed="goldFaction() === faction || (!goldChoices().includes(goldFaction()) && goldChoices()[0] === faction)" @click="goldFaction.set(faction)">{{ GOLD_FACTIONS[faction].name }}</button>
+            </div></fieldset>
+            <fieldset><legend>Random map size</legend><div class="flex flex-wrap gap-2">
+              <button :for="size in GOLD_SIZES" type="button" class="quiet-button" :aria-pressed="goldSize() === size" @click="goldSize.set(size)">{{ size }} × {{ size }}</button>
+            </div></fieldset>
+            <fieldset><legend>Computer opponents</legend><div class="flex flex-wrap gap-2">
+              <button :for="count in [0, 1, 2, 3]" type="button" class="quiet-button" :aria-pressed="goldOpponents() === count" @click="goldOpponents.set(count)">{{ count === 0 ? 'None' : count }}</button>
+            </div></fieldset>
+            <p class="guide-note">Rivals currently use your selected civilization's rules. Matches are free-for-all; capture all enemy castles and towers. Original Gold Edition timings and mixed-civilization rules are not implemented.</p>
+          </div>
+          <p :if="!goldChoices().length">The original tutorial map brings its own Roman tower, settlers and goods. Its tutorial script and rival are not played yet. A computer rival builds its own economy and army with the same commands you use, scouts your land and attacks the towers it finds. Capture all enemy castles and towers to win. Losing your last castle or tower ends the match in defeat.</p>
           <label for="map-seed" class="block mt-4 text-sm">Map seed (optional)</label>
           <input id="map-seed" ref="seedInput" x-model.trim="seedDraft" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="Random" autofocus :aria-invalid="seedError() ? 'true' : 'false'" aria-describedby="map-seed-help map-seed-error" class="mt-2 px-3 py-2 w-full bg-transparent border border-white/20 rounded">
-          <p id="map-seed-help" class="guide-note">Reuse a seed for the same generated landscape, Amazon island or rival map. Leave blank for a random map.</p>
+          <p id="map-seed-help" class="guide-note">{{ goldChoices().length ? 'Leave blank for a fresh random map. Reuse a seed with the same civilization, size and opponents to repeat a map.' : 'Reuse a seed for the same generated landscape, Amazon island or rival map. Leave blank for a random map.' }}</p>
           <p id="map-seed-error" :if="seedError()" role="alert">{{ seedError() }}</p>
-          <div class="flex flex-wrap gap-2"><button type="button" class="primary-button" @click="restart('generated')">Generated landscape</button><button type="button" class="primary-button" @click="restart('tutorial')">Original tutorial map</button><button type="button" class="primary-button" @click="restart('rival')">Computer rival</button><button type="button" class="primary-button" @click="restart('amazons')">Play the Amazons</button><button type="button" class="quiet-button" @click="confirmRestart.set(false)">Keep playing</button></div>
+          <div :if="goldChoices().length" class="flex flex-wrap gap-2"><button type="button" class="primary-button" id="gold-start" :disabled="goldBusy()" @click="startGold()">Start game</button><button :if="!view().newGameRequired" type="button" class="quiet-button" @click="closeRestart()">Keep playing</button></div>
+          <div :if="!goldChoices().length" class="flex flex-wrap gap-2"><button type="button" class="primary-button" @click="restart('generated')">Generated landscape</button><button type="button" class="primary-button" @click="restart('tutorial')">Original tutorial map</button><button type="button" class="primary-button" @click="restart('rival')">Computer rival</button><button type="button" class="primary-button" @click="restart('amazons')">Play the Amazons</button><button type="button" class="quiet-button" @click="confirmRestart.set(false)">Keep playing</button></div>
           </DialogPanel>
         </Dialog>
         <Dialog :open="demolition() !== null" @close="cancelDemolition()" className="demolition-dialog restart-dialog">
@@ -372,7 +423,7 @@ onDestroy(() => game?.dispose())
         <section class="objectives" :if="view().objectives.length" aria-label="Mission objectives" aria-live="polite" :data-outcome="view().outcome"><h2>{{ view().outcome === 'won' ? 'Mission won' : view().outcome === 'lost' ? 'Mission lost' : 'Objectives' }}</h2><ol><li :for="goal in view().objectives" :class="goal.status === 'complete' ? 'complete' : ''"><span :class="goal.status === 'complete' ? 'i-hugeicons-checkmark-circle-02' : 'i-hugeicons-circle'" aria-hidden="true"></span><span>{{ goal.text }}</span><span class="sr-only">{{ goal.status }}</span></li></ol></section>
         <section class="needs-panel" :if="view().needs.length" aria-label="Needs attention"><h2>Needs attention</h2><ul class="profession-list"><li :for="need in view().needs"><span>{{ need }}</span></li></ul></section>
         <details class="chronicle" open><summary>Settlement chronicle</summary><p :for="line in view().events">{{ line.text }} <button :if="line.at" type="button" class="text-button" @click="game?.goto(line.at.x, line.at.y)">Show</button></p></details>
-        <footer class="sidebar-footer">Built with Stacks, stx and Craft. Art and sound: The Settlers III, Blue Byte / Ubisoft, from the free Amazons demo; unofficial fan remake. <a href="/credits">Credits</a>. Rules are the Roman engineering profile, not a verified original ruleset.</footer>
+        <footer class="sidebar-footer">Built with Stacks, stx and Craft. Art and sound: The Settlers III, Blue Byte / Ubisoft, from the free Amazons demo; unofficial fan remake. <a href="/credits">Credits</a>. Rules are the selected civilization’s engineering profile, not a verified original ruleset.</footer>
           </div>
         </div>
       </aside>
@@ -482,6 +533,9 @@ onDestroy(() => game?.dispose())
   padding:24px; background:#1a3128; color:var(--ink); border:1px solid #d1b97c66;
   border-radius:3px; box-shadow:0 16px 40px #0004;
 }
+.gold-setup fieldset { border:0; margin:12px 0; padding:0; }
+.gold-setup legend { font-size:12px; margin-bottom:6px; }
+.gold-setup button[aria-pressed="true"] { background:#d2bd7920; border-color:var(--gold); color:var(--gold); }
 .restart-panel h2 { color:var(--ink); font:25px/1.2 Georgia,serif; }
 .restart-panel p { margin:8px 0 0; color:#c5cebc; font-size:12px; line-height:1.75; }
 .restart-panel .guide-note { margin:8px 0 12px; }

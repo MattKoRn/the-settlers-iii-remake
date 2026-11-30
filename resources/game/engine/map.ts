@@ -46,7 +46,7 @@ export function describeMap(rules: RulesProfile, description: MapDescription): M
 }
 
 /** Deterministic generated landscape for skirmish and development play. Not an original map. */
-export function generateMap(rules: RulesProfile, width: number, height: number, seed: number): MapState {
+export function generateMap(rules: RulesProfile, width: number, height: number, seed: number, goldResources = false): MapState {
   const random = seedRandom(seed), features: MapFeature[] = []
   const at = (margin: number): Point => ({ x: margin + randomInt(random, width - margin * 2), y: margin + randomInt(random, height - margin * 2) })
   const river = rules.terrain.find(t => terrainIs(t, 'river'))
@@ -57,8 +57,10 @@ export function generateMap(rules: RulesProfile, width: number, height: number, 
     // freshwater branch; earlier profiles retain their original generation.
     if (river) for (let dy = 1; dy <= 4 && p.y + radius + dy < height; dy++) features.push({ kind: 'terrain', id: river.id, x: p.x, y: p.y + radius + dy, radius: 0 })
   }
-  for (let i = 0; i < Math.max(2, Math.floor(width * height / 3000)); i++) {
-    const p = at(8), ore = ['coal', 'ironore', 'goldore'][i % 3]!
+  // The old generator stays byte-for-byte compatible for existing callers.
+  const ores = goldResources ? ['coal', 'ironore', 'goldore', ...['gems', 'sulfur'].filter(good => rules.goods.includes(good))] : ['coal', 'ironore', 'goldore']
+  for (let i = 0; i < Math.max(goldResources ? ores.length * 2 : 2, Math.floor(width * height / 3000)); i++) {
+    const p = at(8), ore = ores[i % ores.length]!
     features.push({ kind: 'terrain', id: 'mountain', ...p, radius: 4 }, { kind: 'elevation', ...p, radius: 4, amount: 12 }, { kind: 'resource', id: ore, ...p, radius: 3, amount: 40 })
   }
   for (let i = 0; i < Math.max(3, Math.floor(width * height / 900)); i++) features.push({ kind: 'object', id: 'tree', ...at(3), radius: 3, density: 0.45 })

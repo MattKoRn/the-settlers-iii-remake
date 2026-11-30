@@ -1,0 +1,73 @@
+import type { Condition, MissionDefinition, PlayerSetup, Session } from './engine'
+import { AMAZON_ENGINEERING, ASIAN_ENGINEERING, EGYPTIAN_ENGINEERING, ROMAN_ENGINEERING, createSession, DEFAULT_START, findStart, generateMap } from './engine'
+import { validateMapSeed } from './setup'
+
+export const GOLD_FACTIONS = {
+  roman: { name: 'Romans', profile: ROMAN_ENGINEERING },
+  egyptian: { name: 'Egyptians', profile: EGYPTIAN_ENGINEERING },
+  asian: { name: 'Asians', profile: ASIAN_ENGINEERING },
+  amazon: { name: 'Amazons', profile: AMAZON_ENGINEERING },
+} as const
+export type GoldFaction = keyof typeof GOLD_FACTIONS
+export const GOLD_SIZES = [96, 128, 192] as const
+export type GoldSize = typeof GOLD_SIZES[number]
+export interface GoldGameSetup { faction: GoldFaction, size: GoldSize, opponents: number, seed?: number }
+
+/** Never offer a faction just because an edition label is present: require its own building images. */
+export function availableGoldFactions(edition: unknown, hasImage: (key: string) => boolean): GoldFaction[] {
+  if (edition !== 'GOG Gold Edition') return []
+  return (Object.keys(GOLD_FACTIONS) as GoldFaction[]).filter(faction =>
+    GOLD_FACTIONS[faction].profile.buildings.every(building => hasImage(`building:${faction === 'roman' ? '' : faction + '/'}${building.id}`)))
+}
+
+/** A free-for-all: a player wins only when every other player has lost their last completed military building. */
+export function goldElimination(players: number): MissionDefinition {
+  if (!Number.isInteger(players) || players < 2 || players > 4) throw new RangeError('A skirmish needs two to four players.')
+  const ids = Array.from({ length: players }, (_, i) => i + 1)
+  const defeated = (player: number): Condition => ({ kind: 'player-defeated', player })
+  const triggers: MissionDefinition['triggers'] = []
+  for (const player of ids) triggers.push({
+    id: `defeat-${player}`, when: defeated(player),
+    then: [{ kind: 'defeat', player }, ...(player === 1 ? [{ kind: 'fail-objective' as const, objective: 'eliminate-rivals' }] : [])],
+  })
+  for (const player of ids) triggers.push({
+    id: `victory-${player}`, when: { kind: 'all', of: [{ kind: 'not', of: defeated(player) }, ...ids.filter(id => id !== player).map(defeated)] },
+    then: [{ kind: 'victory', player }, ...(player === 1 ? [{ kind: 'complete-objective' as const, objective: 'eliminate-rivals' }] : [])],
+  })
+  return { id: 'gold-free-for-all-v1', version: 1, objectives: [{ id: 'eliminate-rivals', player: 1, text: 'Capture every enemy castle and tower. Keep at least one of your own.' }], triggers }
+}
+
+/** Current engine has one rules profile per session. Rivals use the same
+ * civilization's complete profile, rather than pretending to use another. */
+export function createGoldGame(setup: GoldGameSetup, seed: number): Session {
+  if (!Object.hasOwn(GOLD_FACTIONS, setup.faction) || !GOLD_SIZES.includes(setup.size)
+    || !Number.isInteger(setup.opponents) || setup.opponents < 0 || setup.opponents > 3) throw new RangeError('Invalid new-game setup.')
+  validateMapSeed(seed)
+  const { name, profile } = GOLD_FACTIONS[setup.faction]
+  const { size, opponents } = setup
+  const map = generateMap(profile, size, size, seed, true)
+  const lo = Math.floor(size / 4), hi = size - lo, mid = Math.floor(size / 2)
+  const targets = opponents === 0 ? [{ x: mid, y: mid }] : opponents === 1 ? [{ x: lo, y: mid }, { x: hi, y: mid }] : [{ x: lo, y: lo }, { x: hi, y: hi }, { x: hi, y: lo }, { x: lo, y: hi }].slice(0, opponents + 1)
+  const players: PlayerSetup[] = []
+  for (const [index, target] of targets.entries()) {
+    const start = findStart(profile, map, target, 10)
+    if (!start || players.some(p => Math.max(Math.abs(p.start.x - start.x), Math.abs(p.start.y - start.y)) < 30)) throw new Error('This seed has no room for all settlements. Try another seed or a larger map.')
+    players.push({ name: index ? `Computer ${index}` : name, civilization: setup.faction, controller: index ? 'computer' : 'human', start,
+      settlers: opponents ? { ...DEFAULT_START.settlers, swordsman: 4, bowman: 2 } : { ...DEFAULT_START.settlers } })
+  }
+  return createSession({ rules: profile, map, seed, players, ...(opponents ? { mission: goldElimination(players.length) } : {}),
+    content: { id: opponents ? `rival-gold-${size}-${opponents}-elimination-v1` : `generated-gold-${size}`, digest: `seed:${seed}` } })
+}
+
+/** A random setup may retry unsuitable terrain; a supplied seed is exact. */
+export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.random): Session {
+  if (setup.seed !== undefined) return createGoldGame(setup, validateMapSeed(setup.seed))
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const seed = Math.floor(random() * 0x100000000)
+    try { return createGoldGame(setup, seed) }
+    catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith('This seed has no room')) throw error
+    }
+  }
+  throw new Error('Could not generate a map with room for every settlement. Choose a larger map or fewer opponents.')
+}

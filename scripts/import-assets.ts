@@ -183,8 +183,14 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     ...Object.fromEntries(Object.entries(buildingFiles).filter(([key]) => !['winery', 'charcoal-maker'].includes(key))),
     'beekeeper': 'beekeeping', 'mead-brewery': 'mead_brewery', 'alchemist': 'laboratory', 'gem-mine': 'gemsmine', 'sulfur-mine': 'sulfurmine',
   }
+  const commonFiles = Object.fromEntries(Object.entries(buildingFiles).filter(([key]) => !['winery', 'charcoal-maker'].includes(key)))
+  const factionFiles: [string, Record<string, string>, string][] = [['roman', buildingFiles, ''], ['amazon', amazonFiles, 'amazon/']]
+  if (gogPath) factionFiles.push(
+    ['egyptian', { ...commonFiles, brewery: 'brewery', 'gem-mine': 'gemsmine' }, 'egyptian/'],
+    ['asian', { ...commonFiles, 'rice-farm': 'rice_farm', distillery: 'distillery', 'sulfur-mine': 'sulfurmine' }, 'asian/'],
+  )
   const imported: string[] = []
-  for (const [race, files, prefix] of [['roman', buildingFiles, ''], ['amazon', amazonFiles, 'amazon/']] as const) {
+  for (const [race, files, prefix] of factionFiles) {
     for (const [id, name] of Object.entries(files)) {
       const key = `${prefix}${id}`, path = `jsettlers.common/src/main/resources/jsettlers/common/buildings/${race}/${name}.xml`
       const xml = await getReference(path)

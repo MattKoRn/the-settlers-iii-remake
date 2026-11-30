@@ -64,6 +64,20 @@ browser profile and local URL to preserve progression. The setup is not a native
 Windows executable and the local game page is generated only in the local
 checkout; the ordinary authenticated /play and online match routes are unchanged.
 
+### GOG Gold Edition new-game setup
+
+When the installed GOG asset bundle contains the original buildings for a
+civilization, it unlocks that civilization in the New settlement dialog.
+Romans, Egyptians, Asians and Amazons use their respective published engineering
+profiles. On a clean GOG install the setup opens before starting a world;
+existing saves still resume. Choose a 96, 128 or 192 tile square generated map,
+leave the seed blank for a new random map or enter a repeatable seed, and choose
+zero to three computer rivals. Rivals use the selected civilization's profile
+(the engine does not yet support different rules per player), with a free-for-all
+elimination mission. Unit graphics and some gameplay remain engineering
+placeholders; this is not the full original Gold ruleset or campaign menu.
+The demo retains its existing new-settlement options.
+
 In a single-player settlement:
 
 - **U** opens or closes the Upgrades menu, preserving the prior game speed.
@@ -163,9 +177,10 @@ pagoda) and the Amazon beekeeper, mead maker, alchemist's den, gem and sulfur mi
 placeholder and none has divine interventions yet, so they are engineering data,
 never original-game claims. The Amazons can be played from the new-settlement dialog
 ("Play the Amazons"): the Amazons demo carries all of their building graphics, which
-the importer converts under `building:amazon/<id>`. The Egyptians and Asians cannot be
-offered, because the demo has none of their graphics (0 of 36 and 0 of 37 buildings)
-and nothing is substituted for them. The
+the importer converts under `building:amazon/<id>`. The demo cannot offer the Egyptians or Asians, because it has none of their
+building graphics (0 of 36 and 0 of 37 buildings). The GOG setup can offer them
+when their own original building graphics are present; nothing is substituted
+for missing building artwork. The
 Canvas 2D renderer draws the lattice terrain with elevation shading, fog of war,
 borders and the actual settlers, cargo, piles and construction stages from the
 session. stx's `useAnimationFrame` supplies the clock and Craft's browser platform
