@@ -66,6 +66,27 @@ describe('permanent progression', () => {
     expect(b.kill()).toBeNull()
     expect(total(b.view.levels)).toBe(3n)
   })
+  test('brief absences retain fractions without opening an empty modal', () => {
+    const store = device(), a = new Progression(store, 1000, () => 0)
+    a.resume(1500)
+    expect(a.view.offline).toBeNull()
+    const b = new Progression(store, 601000, () => 0)
+    expect(total(b.view.levels)).toBe(1n)
+  })
+  test('a stale tab cannot overwrite a newer profile', () => {
+    const store = device(), a = new Progression(store, 1000, () => 0), b = new Progression(store, 1000, () => 0)
+    a.activeTime(600); a.kill(); a.save(2000)
+    const latest = store.getItem(PROFILE_KEY)
+    b.activeTime(1200); b.save(3000)
+    expect(store.getItem(PROFILE_KEY)).toBe(latest)
+    expect(b.view.error).toContain('Another game window')
+  })
+  test('military upgrades do not inflate computer economic levels', () => {
+    const levels = { 'swordsman:attack': '100000' }
+    const ai = computerLevels(levels, 42, 2)
+    expect(ai['work:woodcutter']).toBe('0')
+    expect(BigInt(ai['swordsman:attack']!)).toBeGreaterThan(0n)
+  })
   test('unbounded levels are preserved as decimal strings', () => {
     const store = device()
     const id = UPGRADES[0]!.id

@@ -1,6 +1,8 @@
 import type { Condition, MissionDefinition, PlayerSetup, Session } from './engine'
 import { AMAZON_ENGINEERING, ASIAN_ENGINEERING, EGYPTIAN_ENGINEERING, ROMAN_ENGINEERING, createSession, DEFAULT_START, findStart, generateMap } from './engine'
 import { validateMapSeed } from './setup'
+import { originalPlayerSlots, worldFromOriginal } from './engine'
+import type { OriginalMapAsset } from './maps'
 
 export const GOLD_FACTIONS = {
   roman: { name: 'Romans', profile: ROMAN_ENGINEERING },
@@ -70,4 +72,23 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
     }
   }
   throw new Error('Could not generate a map with room for every settlement. Choose a larger map or fewer opponents.')
+}
+
+/** Experimental original-map sandbox: never drop unsupported players silently.
+ * Uses the Roman engineering rules and no original mission script. */
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number): { session: Session, warnings: number } {
+  validateMapSeed(seed)
+  const input = asset.input
+  if (!input.players.length || input.players.length > 4 || input.players.some(player => player.civilization !== 0 && player.civilization !== 255))
+    throw new Error('This sandbox supports one to four Roman or free-choice players only. Mixed-civilization maps are not ready.')
+  const slots = originalPlayerSlots(input.players)
+  const world = worldFromOriginal(ROMAN_ENGINEERING, input)
+  const players: PlayerSetup[] = world.players.map((player, index) => ({ ...player, controller: index ? 'computer' : 'human' }))
+  const session = createSession({ rules: ROMAN_ENGINEERING, map: world.map, seed, players, piles: world.piles,
+    content: { id: `gold-map-sandbox-v1:${slots.join('-')}`, digest: asset.source.sha256 } })
+  if (Object.keys(session.skipped).length || players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1))) {
+    session.dispose()
+    throw new Error('This original map has starting entities that cannot be placed by the current engine. The previous settlement has not been replaced.')
+  }
+  return { session, warnings: Object.values(world.diagnostics).reduce((sum, count) => sum + count, 0) }
 }

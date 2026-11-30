@@ -11,7 +11,8 @@ import type { Checkpoints } from './checkpoint'
 import { createCheckpoints } from './checkpoint'
 import type { EconomicAI } from './engine'
 import { AMAZON_ENGINEERING, createSession, DEFAULT_START, economicAI, findBuildingSite, findStart, generateMap, observe, PUBLISHED_RULES, restore, ROMAN_ENGINEERING, save, SaveError, statistics, stepAI, surveyedMineForecast, worldFromOriginal } from './engine'
-import { loadOriginalMap } from './maps'
+import { loadGoldMapCatalog, loadOriginalMap } from './maps'
+import type { GoldMapEntry } from './maps'
 import { createRenderer } from './renderer'
 import { XBRZ_PREFERENCE } from './xbrz-filter'
 import { scene } from './scene'
@@ -21,7 +22,7 @@ import { BUILDING_MENU } from './menus'
 import { createTroops } from './troops'
 import { RIVAL_MISSION } from './skirmish'
 import { validateMapSeed } from './setup'
-import { GOLD_FACTIONS, startGoldGame } from './new-game'
+import { createOriginalSandbox, GOLD_FACTIONS, startGoldGame } from './new-game'
 import type { GoldFaction, GoldGameSetup } from './new-game'
 import { prepareDemolition } from './demolition'
 import { militaryOrders } from './engine/ai'
@@ -125,7 +126,7 @@ function baseSnapshot(session: Session | null, selected: number | null, message:
 const sessionFaction = (session: Session | null): string => session?.state.players[0]?.civilization ?? 'roman'
 
 export function snapshot(...args: Parameters<typeof baseSnapshot>) {
-  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
+  return { ...baseSnapshot(...args), progress: emptyProgress(), xbrz: false, goldFactions: [] as GoldFaction[], goldMaps: [] as GoldMapEntry[], goldMapError: '', newGameRequired: false, civilization: sessionFaction(args[0]), opponentCount: args[0]?.state.players.filter(p => p.controller === 'computer').length ?? 0 }
 }
 
 /** The Goods and Settlers menus' settings: urgent orders and priorities for smiths, transport order, and occupation limits. */
@@ -213,7 +214,7 @@ export type Snapshot = ReturnType<typeof snapshot>
 export type Game = ReturnType<typeof mountGame>
 
 export type Landscape = 'generated' | 'tutorial' | 'rival' | 'amazons'
-export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
+export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-sandbox-v1:') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
 
 function generatedSeed(session: Session): number | null {
   const { id, digest } = session.identity.content
@@ -296,7 +297,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const progress = !link && !options.guest && options.progression !== false ? new Progression(device()) : null
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
-  let progressHeartbeat = 0, profileHidden = false
+  let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
   let cameraHoldUntil = 0, cameraFocusId: number | null = null
   const holdCamera = (): void => { cameraHoldUntil = performance.now() + 5000 }
   let ownAI: EconomicAI | null = null
@@ -304,7 +305,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
   let speed = 1, message = 'Preparing original graphics and your settlement...', disposed = false, sound = false, soundPending = false
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
-  let goldFactions: GoldFaction[] = []
+  let goldFactions: GoldFaction[] = [], goldMaps: GoldMapEntry[] = [], goldMapError = ''
   let playerCatalog: PlayerSlotCatalog = [], playerSlots: readonly number[] = DEFAULT_PLAYER_SLOTS
   let prototypeKept = false
   // Computer players act through the same command queue as the person playing.
@@ -334,7 +335,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     const value = snapshot(session, selected, message, modal() ? 0 : speed, tool, sound, ready && assetsReady, troops.selected().length, me)
     value.xbrz = renderer.xbrzEnabled()
-    value.goldFactions = goldFactions
+    value.goldFactions = goldFactions; value.goldMaps = goldMaps; value.goldMapError = goldMapError
     value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
     if (progress) value.progress = progress.snapshot()
@@ -411,7 +412,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (progress) {
       progress.view.battle = next.state.players.some(p => p.id !== me && p.controller === 'computer')
       ownAI = economicAI(me, { military: RIVAL_MILITARY })
-      const seed = generatedSeed(next) ?? next.state.tick
+      const seed = generatedSeed(next) ?? [...next.identity.content.digest].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261)
       rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id)]))
       installModifiers(next.context, {
         levels: player => player === me ? progress.view.levels : rivals.get(player) ?? {},
@@ -428,7 +429,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (ready && assetsReady && message.startsWith('Preparing')) message = 'Choose a building, then click open ground inside your border.'
     emit()
   }
-  const assetsLoaded = loadOriginalAssets().then(atlas => { if (disposed) return false; renderer.setAssets(atlas); playerCatalog = atlas.playerSlots; goldFactions = atlas.goldFactions ?? []; assetsReady = true; drawOverview(); finishBoot(); return true }).catch(error => { if (!disposed) { assetsReady = false; console.warn('Game graphics failed to load.', error); failBoot('The game graphics could not be loaded. Check your connection and try again.') }; return false })
+  const assetsLoaded = loadOriginalAssets().then(atlas => { if (disposed) return false; renderer.setAssets(atlas); playerCatalog = atlas.playerSlots; goldFactions = atlas.goldFactions ?? []; if (goldFactions.length && !link && !options.guest) void loadGoldMapCatalog().then(maps => { if (!disposed) { goldMaps = maps; emit() } }).catch(error => { if (!disposed) { goldMapError = error instanceof Error ? error.message : 'Gold map catalog unavailable.'; emit() } }); assetsReady = true; drawOverview(); finishBoot(); return true }).catch(error => { if (!disposed) { assetsReady = false; console.warn('Game graphics failed to load.', error); failBoot('The game graphics could not be loaded. Check your connection and try again.') }; return false })
 
   const send = (type: string, fields: Record<string, unknown>): string | null => {
     if (!session) return 'The settlement is not ready.'
@@ -784,7 +785,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (document.hidden) { if (!profileHidden) progress.save(); profileHidden = true }
       else if (profileHidden) { profileHidden = false; progress.resume(); accumulator = 0; emit() }
     }, { signal: lifetime.signal })
-    window.addEventListener('pagehide', () => { if (!profileHidden) progress.save() }, { signal: lifetime.signal })
+    window.addEventListener('pagehide', () => { if (!profileHidden) progress.save(); profileHidden = true }, { signal: lifetime.signal })
+    window.addEventListener('pageshow', () => { if (profileHidden && !document.hidden) { profileHidden = false; progress.resume(); accumulator = 0; emit() } }, { signal: lifetime.signal })
   }
   const resize = new ResizeObserver(() => { renderer.resize() }); resize.observe(canvas)
   const clock = useAnimationFrame(delta => {
@@ -822,9 +824,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
         const own = [...session.state.settlers.values()].filter(s => s.owner === me && !s.inside)
         const soldiers = own.filter(s => s.soldier)
-        const fighting = soldiers.filter(s => s.soldier!.attack > 0)
-        const marching = soldiers.filter(s => s.soldier!.order >= 0)
-        const candidates = fighting.length ? fighting : marching.length ? marching : soldiers.length ? soldiers : own
+        const fighting = soldiers.filter(s => s.soldier!.attack > 0 || s.soldier!.cooldown > 0)
+        const marching = soldiers.filter(s => s.soldier!.order >= 0 && !s.soldier!.treatment)
+        const candidates = fighting.length ? fighting : marching.length ? marching : soldiers.length ? soldiers : own.filter(s => s.action === 'walking' || s.action === 'working')
         const tracked = candidates.find(s => s.id === cameraFocusId) ?? candidates[0]
         cameraFocusId = tracked?.id ?? null
         const focus = tracked ?? castle()
@@ -905,6 +907,19 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!ready || link || options.guest || !goldFactions.length) return
       setupOpen = open || !session
       emit()
+    },
+    async restartGoldMap(assetId: string, requestedSeed?: number) {
+      if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.includes('roman')) throw new Error('Original map sandbox is not ready.')
+      const entry = goldMaps.find(map => map.asset === assetId)
+      if (!entry) throw new Error('Choose a converted original map.')
+      const asset = await loadOriginalMap(assetId)
+      if (disposed) return
+      if (asset.source.sha256 !== entry.sha256 || asset.source.path !== entry.path) throw new Error('Original map catalog and data do not match. Re-import the assets.')
+      const seed = requestedSeed === undefined ? Number.parseInt(entry.sha256.slice(0, 8), 16) : validateMapSeed(requestedSeed)
+      const result = createOriginalSandbox(asset, seed)
+      adopt(result.session); setupOpen = false; speed = 1
+      report(`Original map sandbox: ${entry.path}. ${result.warnings} conversion diagnostics; original mission scripts and victory conditions are not active.`)
+      void persist()
     },
     async restartGold(setup: GoldGameSetup) {
       if (!ready || !assetsReady || disposed || link || options.guest) throw new Error('New-game setup is not ready.')

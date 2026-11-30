@@ -51,8 +51,10 @@ on fixed drives, then imports its original graphics, selected sounds and maps
 locally using Gold Edition numbering instead of the demo mapping. Additional
 installed MAP files are converted when the decoder supports them, and a local
 `maps/gold-catalog.json` records source hashes, failures and diagnostic counts.
-The new-game menu still exposes only its existing playable scenarios; a map
-conversion is not a complete mission or campaign.
+The new-game menu includes an experimental original-map sandbox for Roman or
+free-choice maps with one to four players. Unsupported starts are refused;
+original scripts, teams and objectives are not executed. A map conversion is
+not a complete mission or campaign.
 If automatic discovery fails, enter the game folder when prompted, or set
 `SETTLERS3_GOG_PATH` before running setup. The original installation is read-only;
 no demo download or silent demo fallback occurs in this installer. Converted
@@ -115,7 +117,8 @@ the mod has its own browser regression scenario.
 These are intentionally non-fidelity mod mechanics. They do not affect online
 matches, guest demos, or ordinary engine sessions that have no mod context.
 The independent profile uses browser storage and is not account-synced or
-safe for concurrent progression in multiple tabs. Replays do not embed the
+safe for concurrent progression in multiple tabs (stale writes are detected
+and refused where possible; this is not an atomic lock). Replays do not embed the
 external upgrade profile; modded combat and production are not guaranteed to
 replay identically. The simulation's internal numerical limits remain; large
 number suffixes are a presentation feature, not an arbitrary-precision world

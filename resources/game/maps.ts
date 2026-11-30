@@ -23,7 +23,7 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
   if (!response.ok) throw new Error('The original map is missing. Run bun run assets:import before starting the game.')
   const raw = await response.json() as Record<string, any>
   const size = raw?.size
-  if (raw?.version !== 1 || !Number.isInteger(size) || size < 8 || size > 1024 || typeof raw.source?.sha256 !== 'string') throw new Error('The original map file is invalid.')
+  if (raw?.version !== 1 || !Number.isInteger(size) || size < 8 || size > 1024 || typeof raw.source?.path !== 'string' || typeof raw.source?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(raw.source.sha256)) throw new Error('The original map file is invalid.')
   const decode = (text: unknown): Uint8Array => {
     if (typeof text !== 'string') throw new Error('The original map file is invalid.')
     const binary = atob(text), bytes = new Uint8Array(binary.length)

@@ -110,3 +110,14 @@ test('defense chooses a movable troop and keeps sole guards inside', () => {
     }
   }
 })
+
+test('an existing assault is not reset every decision', () => {
+  const { s } = frontier(2, 'building')
+  const ai = economicAI(1, { military: { ...policy, attackAt: 1 } })
+  const order = ai.decide(observe(s, 1)).find(order => order.type === 'attack')!
+  expect(order).toBeDefined()
+  expect(s.enqueue({ tick: s.state.tick, player: 1, seq: 0, ...order })).toBeNull()
+  s.advance(1)
+  expect(s.state.results.at(-1)).toMatchObject({ ok: true })
+  expect(ai.decide(observe(s, 1)).some(order => order.type === 'attack')).toBe(false)
+})

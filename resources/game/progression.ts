@@ -45,9 +45,11 @@ export interface ProgressView {
   autoPlay: boolean
   autoCamera: boolean
   battle: boolean
+  banked: number
+  nextDropSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, banked: 0, nextDropSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -101,10 +103,12 @@ export class Progression {
   private seen: number
   private active = 0
   private offlineRemainder = 0
+  private stored: string | null = null
   constructor(private device: Device | null, now = Date.now(), private rng: () => number = Math.random) {
     this.seen = now
     try {
-      const raw = this.device?.getItem(PROFILE_KEY)
+      const raw = this.device?.getItem(PROFILE_KEY) ?? null
+      this.stored = raw
       if (!raw) { this.save(now); return }
       const p = JSON.parse(raw) as Partial<Stored>
       this.view.levels = cleanLevels(p.levels)
@@ -112,7 +116,7 @@ export class Progression {
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
       this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? p.active : 0
-      this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isInteger(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
+      this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isFinite(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
       this.seen = typeof p.lastSeen === 'number' && Number.isSafeInteger(p.lastSeen) && p.lastSeen >= 0 ? p.lastSeen : now
       this.resume(now)
     }
@@ -120,29 +124,42 @@ export class Progression {
   }
 
   snapshot(): ProgressView {
-    return { ...this.view, levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
+    return { ...this.view, banked: Math.floor(this.active / DROP_SECONDS), nextDropSeconds: Math.ceil(DROP_SECONDS - this.active % DROP_SECONDS), levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
   }
   save(now = Date.now()): void {
     this.seen = Math.max(this.seen, now)
     if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
     try {
       const { levels, offline, chat, autoPlay, autoCamera } = this.view
-      this.device.setItem(PROFILE_KEY, JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, pending: offline, chat, autoPlay, autoCamera } satisfies Stored))
+      // Optimistic conflict detection: never overwrite a profile changed by another tab.
+      // localStorage has no atomic compare-and-swap, so this is not a multi-tab lock.
+      if (this.device.getItem(PROFILE_KEY) !== this.stored) {
+        this.device = null
+        this.view.error = 'Another game window changed the upgrade profile. This window is temporary; reload to use the saved profile.'
+        return
+      }
+      const next = JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, pending: offline, chat, autoPlay, autoCamera } satisfies Stored)
+      this.device.setItem(PROFILE_KEY, next)
+      this.stored = next
       this.view.error = ''
     }
     catch { this.view.error = 'Permanent profile could not be saved. Keep this window open and check device storage.' }
   }
   resume(now = Date.now()): void {
-    const seconds = Math.max(0, Math.floor((now - this.seen) / 1000))
+    const seconds = Math.max(0, (now - this.seen) / 1000)
     if (seconds > 0) {
       const accrued = seconds + this.offlineRemainder
-      this.offlineRemainder = accrued % DROP_SECONDS
-      const drops = this.offlineDrops(accrued - this.offlineRemainder)
-      const pending = this.view.offline ?? { seconds: 0, drops: {} }
-      for (const [id, n] of Object.entries(drops)) pending.drops[id] = (level(pending.drops, id) + BigInt(n)).toString()
-      pending.seconds += seconds
-      this.view.offline = pending
-      this.view.open = false
+      const complete = Math.floor(accrued / DROP_SECONDS) * DROP_SECONDS
+      this.offlineRemainder = accrued - complete
+      const drops = this.offlineDrops(complete)
+      // Brief tab switches should not block play with an empty modal.
+      if (this.view.offline || seconds >= 60 || Object.keys(drops).length) {
+        const pending = this.view.offline ?? { seconds: 0, drops: {} }
+        for (const [id, n] of Object.entries(drops)) pending.drops[id] = (level(pending.drops, id) + BigInt(n)).toString()
+        pending.seconds += Math.floor(seconds)
+        this.view.offline = pending
+        this.view.open = false
+      }
     }
     this.save(now)
   }
@@ -177,6 +194,7 @@ export class Progression {
   /** For long absences, batch awards without replaying millions of ticks. No elapsed-time cap. */
   offlineDrops(seconds: number): Levels {
     if (!Number.isSafeInteger(seconds) || seconds < 0) return {}
+    if (seconds === 0) return {}
     const expected = seconds / DROP_SECONDS
     const whole = Math.floor(expected)
     let count = whole + (this.rng() < expected - whole ? 1 : 0)
@@ -201,15 +219,16 @@ export class Progression {
 
 /** Computer profiles are temporary and scaled by the player's average level, with per-stat seeded variance. */
 export function computerLevels(levels: Levels, seed: number, player: number): Levels {
-  const total = UPGRADES.reduce((sum, u) => sum + level(levels, u.id), 0n)
-  const denominator = BigInt(UPGRADES.length * 100)
+  const groups = { Military: UPGRADES.filter(u => u.tab === 'Military'), Economy: UPGRADES.filter(u => u.tab === 'Economy') }
+  const totals = { Military: groups.Military.reduce((sum, u) => sum + level(levels, u.id), 0n), Economy: groups.Economy.reduce((sum, u) => sum + level(levels, u.id), 0n) }
   let state = (seed ^ Math.imul(player, 0x9e3779b9)) >>> 0
   const result: Levels = {}
   for (const u of UPGRADES) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
     const percent = BigInt(65 + state % 71)
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-    const n = (total * percent + BigInt(state) % denominator) / denominator
+    const denominator = BigInt(groups[u.tab].length * 100)
+    const n = (totals[u.tab] * percent + BigInt(state) % denominator) / denominator
     result[u.id] = (u.cap !== null && n > BigInt(u.cap) ? BigInt(u.cap) : n).toString()
   }
   return result

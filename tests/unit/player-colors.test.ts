@@ -66,3 +66,9 @@ test('presentation catalog rejects ambiguous or unknown originals while generate
   for (const raw of [null, [{ ...content, slots: [-1] }], [{ ...content, slots: [32] }], [{ ...content, slots: [1, 1] }], [{ ...content, digest: 'wrong', slots: [0] }], [{ ...content, slots: [0] }, { ...content, slots: [1] }]]) expect(() => validatePlayerSlotCatalog(raw)).toThrow('catalog')
   expect(Object.isFrozen(catalog[0]!.slots)).toBe(true)
 })
+
+test('sandbox color identity keeps original slots on reload', () => {
+  const content = { id: 'gold-map-sandbox-v1:2-5', digest: 'a'.repeat(64) }
+  expect(playerSlotsForContent(content, 2, [])).toEqual([2, 5])
+  expect(() => playerSlotsForContent({ ...content, id: 'gold-map-sandbox-v1:2-2' }, 2, [])).toThrow('unavailable')
+})

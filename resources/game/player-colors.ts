@@ -81,6 +81,13 @@ export function playerSlotsForContent(content: { id: string, digest: string }, c
     if (entry.slots.length < count) throw new Error('Original map player-color mapping has too few players')
     return Object.freeze(entry.slots.slice(0, count))
   }
+  // The experimental sandbox records the source slots in its versioned content
+  // identity so checkpoint restoration does not depend on a mutable catalog.
+  const sandbox = /^gold-map-sandbox-v1:([0-9]+(?:-[0-9]+)*)$/.exec(content.id)
+  if (sandbox && /^[a-f0-9]{64}$/.test(content.digest)) {
+    const slots = sandbox[1]!.split('-').map(Number)
+    if (slots.length === count && new Set(slots).size === count && slots.every(slot => slot >= 0 && slot < PLAYER_PALETTE.length)) return Object.freeze(slots)
+  }
   if (/^generated(?:-\d+)?$/.test(content.id) || /^rival-\d+-elimination-v1$/.test(content.id) || /^generated-gold-\d+$/.test(content.id) || /^rival-gold-\d+-[1-3]-elimination-v1$/.test(content.id) || /^duel-\d+-v1$/.test(content.id)) return Object.freeze(DEFAULT_PLAYER_SLOTS.slice(0, count))
   throw new Error('Player colors for this saved content are unavailable. Update its content files.')
 }

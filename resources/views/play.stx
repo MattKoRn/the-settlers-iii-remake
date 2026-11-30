@@ -63,11 +63,13 @@ const goldFaction = state<GoldFaction>('roman')
 const goldSize = state<GoldSize>(128)
 const goldOpponents = state(1)
 const goldBusy = state(false)
+const goldMap = state('')
+const goldMapChoices = derived(() => view().goldMaps.filter(entry => entry.asset !== null))
 const goldChoices = derived(() => view().goldFactions)
 function openRestart(): void {
   if (confirmRestart()) { closeRestart(); return }
   if (goldChoices().length) {
-    seedDraft.set(''); seedError.set('')
+    seedDraft.set(''); seedError.set(''); goldMap.set('')
     const current = view().civilization as GoldFaction
     goldFaction.set(goldChoices().includes(current) ? current : goldChoices()[0]!)
     game?.setNewGameSetup(true)
@@ -84,9 +86,12 @@ async function startGold(): Promise<void> {
   try {
     const seed = parseMapSeed(seedDraft())
     seedError.set('')
-    const faction = goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0]
-    if (!faction) throw new Error('No complete GOG civilization graphics were imported.')
-    await game.restartGold({ faction, size: goldSize(), opponents: goldOpponents(), seed })
+    if (goldMap()) await game.restartGoldMap(goldMap(), seed)
+    else {
+      const faction = goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0]
+      if (!faction) throw new Error('No complete GOG civilization graphics were imported.')
+      await game.restartGold({ faction, size: goldSize(), opponents: goldOpponents(), seed })
+    }
     confirmRestart.set(false); selectedTool.set('')
     void nextTick(() => map.current?.focus())
   }
@@ -233,17 +238,26 @@ onDestroy(() => game?.dispose())
           <DialogTitle as="h2">{{ goldChoices().length ? 'New game setup — Gold Edition' : 'Start a new settlement?' }}</DialogTitle>
           <p :if="!view().newGameRequired">This replaces the settlement saved on this device. {{ view().prototypeKept ? 'Your Riverlands prototype save stays untouched.' : '' }}</p>
           <div :if="goldChoices().length" class="gold-setup">
-            <p>Original GOG graphics detected. Choose your civilization, random map size and computer opponents.</p>
-            <fieldset><legend>Your civilization</legend><div class="flex flex-wrap gap-2">
+            <p>Original GOG graphics detected. Choose a generated game or an experimental imported-map sandbox.</p>
+            <fieldset :if="goldChoices().includes('roman') && goldMapChoices().length">
+              <legend>Map source</legend>
+              <select x-model="goldMap" aria-label="Original map sandbox" class="w-full bg-transparent border border-white/20 rounded px-2 py-2">
+                <option value="">Generated map</option>
+                <option :for="entry in goldMapChoices()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
+              </select>
+              <p class="guide-note">Experimental: only Roman/free-choice maps with up to four players can start. Original scripts, objectives and teams are not executed. Unsupported starts are refused.</p>
+            </fieldset>
+            <p :if="view().goldMapError" class="guide-note">{{ view().goldMapError }}</p>
+            <fieldset :if="!goldMap()"><legend>Your civilization</legend><div class="flex flex-wrap gap-2">
               <button :for="faction in goldChoices()" type="button" class="quiet-button" :aria-pressed="goldFaction() === faction || (!goldChoices().includes(goldFaction()) && goldChoices()[0] === faction)" @click="goldFaction.set(faction)">{{ GOLD_FACTIONS[faction].name }}</button>
             </div></fieldset>
-            <fieldset><legend>Random map size</legend><div class="flex flex-wrap gap-2">
+            <fieldset :if="!goldMap()"><legend>Random map size</legend><div class="flex flex-wrap gap-2">
               <button :for="size in GOLD_SIZES" type="button" class="quiet-button" :aria-pressed="goldSize() === size" @click="goldSize.set(size)">{{ size }} × {{ size }}</button>
             </div></fieldset>
-            <fieldset><legend>Computer opponents</legend><div class="flex flex-wrap gap-2">
+            <fieldset :if="!goldMap()"><legend>Computer opponents</legend><div class="flex flex-wrap gap-2">
               <button :for="count in [0, 1, 2, 3]" type="button" class="quiet-button" :aria-pressed="goldOpponents() === count" @click="goldOpponents.set(count)">{{ count === 0 ? 'None' : count }}</button>
             </div></fieldset>
-            <p class="guide-note">Rivals currently use your selected civilization's rules. Matches are free-for-all; capture all enemy castles and towers. Original Gold Edition timings and mixed-civilization rules are not implemented.</p>
+            <p :if="!goldMap()" class="guide-note">Rivals currently use your selected civilization's rules. Matches are free-for-all; capture all enemy castles and towers. Original Gold Edition timings and mixed-civilization rules are not implemented.</p>
           </div>
           <p :if="!goldChoices().length">The original tutorial map brings its own Roman tower, settlers and goods. Its tutorial script and rival are not played yet. A computer rival builds its own economy and army with the same commands you use, scouts your land and attacks the towers it finds. Capture all enemy castles and towers to win. Losing your last castle or tower ends the match in defeat.</p>
           <label for="map-seed" class="block mt-4 text-sm">Map seed (optional)</label>
@@ -270,7 +284,8 @@ onDestroy(() => game?.dispose())
           <DialogPanel :flush="true" variant="center" className="restart-panel progression-panel">
             <DialogTitle as="h2">Permanent upgrades</DialogTitle>
             <p>50 upgrades. Levels are applied automatically when found and survive new settlements. The simulation is paused while this menu is open.</p>
-            <p>Military levels have no level limit. Each production upgrade stops at level 50 (half the original work time).</p>
+            <p>Military levels have no level limit; final damage is bounded to 0.25–4× base. Each production upgrade stops at level 50 (half the original work time).</p>
+            <p>Banked kill rewards: <strong>{{ formatNumber(view().progress.banked) }}</strong>. Next reward earned in {{ formatNumber(view().progress.nextDropSeconds) }} active seconds.</p>
             <div class="progress-tabs" role="tablist" aria-label="Upgrade categories">
               <button :for="tab in upgradeTabs" type="button" role="tab" :aria-selected="upgradeTab() === tab" class="quiet-button" @click="selectUpgradeTab(tab)">{{ tab }}</button>
             </div>

@@ -38,6 +38,8 @@ export interface Observation {
   harvestable: (type: string, x: number, y: number) => boolean
   /** Known tiles reachable by an own soldier through ordinary movement rules. */
   reachable: (soldier: number) => ReadonlySet<number>
+  /** Current own military orders; never expose another player's intentions. */
+  soldierOrders?: ReadonlyMap<number, { attack: number, order: number, treatment: boolean }>
 }
 
 export function observe(session: Session, player: number): Observation {
@@ -53,6 +55,7 @@ export function observe(session: Session, player: number): Observation {
     object: t => (explored(t) && perceivedObject(map, viewer, t) ? rules.objects[perceivedObject(map, viewer, t) - 1]!.id : null),
     placement: (type, x, y) => session.placement(player, type, x, y),
     harvestable: (type, x, y) => harvestableSite(session.context, player, type, x, y, explored, knownSurface()),
+    soldierOrders: new Map([...session.state.settlers.values()].filter(s => s.owner === player && s.soldier).map(s => [s.id, { attack: s.soldier!.attack, order: s.soldier!.order, treatment: !!s.soldier!.treatment }])),
     reachable: id => {
       const soldier = view.settlers.find(s => s.id === id && s.owner === player && s.rank !== undefined)
       return soldier ? reachableTiles(session.context, indexOf(map, soldier.x, soldier.y), { allowed: explored, surface: knownSurface() }) : new Set<number>()
@@ -286,20 +289,39 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   const garrisons = new Set(view.buildings.filter(b => b.owner === o.player && b.garrison !== undefined).map(b => b.id))
   const guards = new Map<number, number>()
   for (const s of mine) if (s.inside && garrisons.has(s.inside)) guards.set(s.inside, Math.max(guards.get(s.inside) ?? 0, s.id))
-  const movable = mine.filter(s => !s.inside || (guards.has(s.inside) && guards.get(s.inside) !== s.id))
+  const movable = mine.filter(s => !o.soldierOrders?.get(s.id)?.treatment && (!s.inside || (guards.has(s.inside) && guards.get(s.inside) !== s.id)))
   if (!movable.length) return orders
-  const outside = movable.filter(s => !s.inside), ready = outside.filter(s => s.action !== 'walking')
+  const outside = movable.filter(s => !s.inside), ready = outside.filter(s => s.action !== 'walking' && !o.soldierOrders?.get(s.id)?.attack && (o.soldierOrders?.get(s.id)?.order ?? -1) < 0)
   const center = home(o)[0] ?? { x: mine[0]!.x, y: mine[0]!.y }
   // Defence: enemy soldiers seen on its own land are met where they stand.
   const intruders = view.settlers.filter(s => s.owner !== o.player && s.rank !== undefined && !s.inside && view.owner[at(s)] === o.player)
     .sort((a, b) => distance(a, center) - distance(b, center) || a.id - b.id)
   // Soldiers standing ready go first; otherwise garrisons send all but their last soldier.
-  if (intruders.length) { orders.push({ type: 'move-soldiers', soldiers: (ready.length ? ready : movable).map(s => s.id), x: intruders[0]!.x, y: intruders[0]!.y }); return orders }
+  const groups = (ids: number[], order: Omit<Order, 'soldiers'>): void => {
+    for (let i = 0; i < ids.length; i += 500) orders.push({ ...order, soldiers: ids.slice(i, i + 500) } as Order)
+  }
+  if (intruders.length) {
+    const target = intruders[0]!, tile = at(target)
+    const responders = (ready.length ? ready : movable).filter(s => {
+      const current = o.soldierOrders?.get(s.id)
+      return !current || current.attack > 0 || current.order !== tile
+    })
+    groups(responders.map(s => s.id), { type: 'move-soldiers', x: target.x, y: target.y })
+    return orders
+  }
   // Attack: only buildings the player currently sees are in its view at all.
   const rules = new Map(o.rules.buildings.map(b => [b.id, b]))
   const targets = view.buildings.filter(b => b.owner !== o.player && b.phase === 'active' && rules.get(b.type)?.garrison)
     .sort((a, b) => distance(a, center) - distance(b, center) || a.id - b.id)
-  if (targets.length && mine.length >= policy.attackAt) { orders.push({ type: 'attack', soldiers: movable.map(s => s.id), building: targets[0]!.id }); return orders }
+  if (targets.length && mine.length >= policy.attackAt) {
+    const targetIds = new Set(targets.map(b => b.id))
+    // Keep an existing visible assault; resetting an order every decision
+    // discards the soldier's path and can prevent a long march from completing.
+    const already = movable.filter(s => targetIds.has(o.soldierOrders?.get(s.id)?.attack ?? 0))
+    const target = targets.find(b => b.id === o.soldierOrders?.get(already[0]?.id ?? -1)?.attack) ?? targets[0]!
+    groups(movable.filter(s => !already.includes(s)).map(s => s.id), { type: 'attack', building: target.id })
+    return orders
+  }
   // Scouting: the declared party approaches reachable explored frontier in a direction that turns with time.
   if (!targets.length && view.tick % policy.scoutEvery < (o.interval ?? 1)) {
     const readyIds = new Set(ready.map(s => s.id))
@@ -573,9 +595,9 @@ function placeNear(o: Observation, type: string, anchors: Point[]): Point | null
 
 /** Runs a computer player's decisions on its cadence by enqueuing ordinary commands for the current tick. */
 export function stepAI(session: Session, ai: EconomicAI, sequence: { next: number }): void {
-  if (session.state.tick % ai.interval !== 0) return
+  if (session.state.tick % ai.interval !== 0 || session.state.mission?.outcome[ai.player] === 'lost' || session.state.mission?.outcome[ai.player] === 'won') return
   for (const order of ai.decide(observe(session, ai.player))) {
     const rejected = session.enqueue({ ...order, tick: session.state.tick, player: ai.player, seq: sequence.next++ })
-    if (rejected) ai.results.push(rejected)
+    if (rejected) { ai.results.push(rejected); if (ai.results.length > 256) ai.results.shift() }
   }
 }
