@@ -98,7 +98,7 @@ const POLICY: Want[] = [
   { building: 'forester', count: 1, near: o => find(o, t => o.object(t) === 'tree'), when: (_o, have) => have('woodcutter') > 0 },
   { building: 'small-residence', count: 1, near: home, when: (o, have) => have('sawmill') > 0 && (o.view.professions.carrier ?? 0) < 20 },
   { building: 'fisher', count: 1, near: o => find(o, terrainPredicate(o, 'sea')), when: (_o, have) => have('sawmill') > 0 },
-  { building: 'waterworks', count: 1, near: o => find(o, terrainPredicate(o, 'river')), when: (_o, have) => have('fisher') > 0 },
+  { building: 'waterworks', count: 1, near: o => find(o, terrainPredicate(o, 'river')), when: (o, have) => have('fisher') > 0 || (have('sawmill') > 0 && find(o, terrainPredicate(o, 'sea'), 1).length === 0) },
   { building: 'grain-farm', count: 1, near: holdings, when: (_o, have) => have('waterworks') > 0 },
   { building: 'mill', count: 1, near: holdings, when: (_o, have) => have('grain-farm') > 0 },
   { building: 'bakery', count: 1, near: holdings, when: (_o, have) => have('mill') > 0 },
@@ -114,6 +114,8 @@ const POLICY: Want[] = [
   { building: 'toolsmith', count: 1, near: holdings, when: (_o, have) => have('iron-smelter') > 0 },
   { building: 'storage', count: 1, near: holdings, when: o => o.view.buildings.some(b => b.owner === o.player && b.shortage === 'output-full') },
   { building: 'small-residence', count: 3, near: holdings, when: (o, have) => have('bakery') > 0 && (o.view.professions.carrier ?? 0) < 25 },
+  { building: 'pig-farm', count: 1, near: holdings, when: (o, have) => have('bakery') > 0 && hasProducer(o, 'grain', 'active') && hasProducer(o, 'water', 'active') && o.rules.foods.includes('meat') },
+  { building: 'slaughterhouse', count: 1, near: holdings, when: (o, have) => have('pig-farm') > 0 && o.rules.foods.includes('meat') },
 ]
 
 export interface EconomicAI {
@@ -420,7 +422,8 @@ export function economicAI(player: number, options: { interval?: number, maxSite
         if (target) orders.push({ type: 'specialists', profession: 'geologist', ...target, count: 1 })
       }
       // Recovery: once goods can be stored, store materials and tools so full doorsteps do not stop production.
-      if (own(o, 'storage') > 0 && stored.some(g => !o.settings.stored.includes(g))) orders.push({ type: 'settings', settings: { stored: [...new Set([...o.settings.stored, ...stored])] } })
+      const validStored = stored.filter(g => o.rules.goods.includes(g))
+      if (own(o, 'storage') > 0 && validStored.some(g => !o.settings.stored.includes(g))) orders.push({ type: 'settings', settings: { stored: [...new Set([...o.settings.stored, ...validStored])] } })
       if (options.military) orders.push(...militaryOrders({ ...o, interval }, options.military))
       // Nothing can be built once materials are unrecoverable, so the computer orders no sites it cannot pay for.
       const capacity = recoveryCapacity(o)
@@ -457,7 +460,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const timber: Want[] = !o.view.buildings.some(b => b.owner === o.player && b.type === 'sawmill') && (have('woodcutter') > 0 || free(o, 'log') > 0) ? [{ building: 'sawmill', count: 1, near: home }] : []
       const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...(shortHanded ? [{ building: 'small-residence', count: 4, near: holdings }] : []), ...policy]
       for (const want of ordered as Want[]) {
-        if (have(want.building) >= want.count || (want.when && !want.when(o, have))) continue
+        if (!o.rules.buildings.some(rule => rule.id === want.building) || have(want.building) >= want.count || (want.when && !want.when(o, have))) continue
         const anchors = want.near(o)
         const site = placeNear(o, want.building, anchors)
         if (site) {
@@ -516,7 +519,7 @@ function resourceFrontier(o: Observation, policy: Want[]): Point | null {
   const center = home(o)[0]
   if (!center) return null
   for (const want of policy) {
-    if (own(o, want.building) >= want.count || (want.when && !want.when(o, type => own(o, type)))) continue
+    if (!o.rules.buildings.some(rule => rule.id === want.building) || own(o, want.building) >= want.count || (want.when && !want.when(o, type => own(o, type)))) continue
     const workflow = o.rules.buildings.find(rule => rule.id === want.building)?.workflow
     const mineral = workflow?.kind === 'extract' && workflow.food ? workflow.resource : null
     const visible = NEEDS[want.building]

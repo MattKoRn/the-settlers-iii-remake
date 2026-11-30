@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { availableGoldFactions, createGoldGame, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
+import { availableGoldFactions, createGoldGame, createOriginalSandbox, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
 import { PUBLISHED_RULES, restore, save } from '../../resources/game/engine'
 
 test('GOG civilization options require original art and the edition marker', () => {
@@ -45,4 +45,34 @@ test('random seed, peaceful mode and validation', () => {
   expect(session.state.mission).toBeNull()
   session.dispose()
   expect(() => createGoldGame({ faction: 'roman', size: 96, opponents: 4 }, 2)).toThrow()
+})
+
+const originalFixture = () => {
+  const size = 96, layer = () => new Uint8Array(size * size)
+  return { source: { path: 'Map/MULTI/Test.MAP', sha256: 'a'.repeat(64) }, input: {
+    area: { size, elevation: layer().fill(90), landscape: layer().fill(16), objects: layer(), resourceType: layer(), resourceAmount: layer() },
+    players: [{ index: 2, civilization: 0, name: 'Rome', startX: 24, startY: 24 }, { index: 5, civilization: 255, name: 'Rival', startX: 72, startY: 72 }],
+    settlers: [], buildings: [], stacks: [],
+  } }
+}
+
+test('original sandbox preserves player slots and restores with no original mission claim', () => {
+  const { session, warnings } = createOriginalSandbox(originalFixture(), 2)
+  expect(session.identity.content).toEqual({ id: 'gold-map-sandbox-v1:2-5', digest: 'a'.repeat(64) })
+  expect(session.state.players.map(player => player.controller)).toEqual(['human', 'computer'])
+  expect(session.state.mission).toBeNull()
+  expect(session.state.map.width).toBe(96)
+  expect(warnings).toBe(0)
+  const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+  expect(copy.checksum()).toBe(session.checksum())
+  copy.dispose(); session.dispose()
+})
+
+test('original sandbox refuses unsupported civilizations and invalid starts', () => {
+  const asset = originalFixture()
+  asset.input.players[1]!.civilization = 1
+  expect(() => createOriginalSandbox(asset, 2)).toThrow('Mixed-civilization')
+  asset.input.players[1]!.civilization = 0
+  asset.input.players[1]!.startX = 0
+  expect(() => createOriginalSandbox(asset, 2)).toThrow('start does not fit')
 })

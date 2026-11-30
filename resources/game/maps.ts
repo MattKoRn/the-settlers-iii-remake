@@ -1,6 +1,12 @@
 import type { OriginalMapInput } from './engine'
 
-export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, diagnostics?: number, unsupportedParts?: number, error?: string }
+export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string }
+
+/** Old local catalogs omit civilization metadata; they remain selectable and
+ * must pass the full startup check. New catalogs can filter unsupported maps. */
+export function sandboxCandidate(entry: GoldMapEntry): boolean {
+  return entry.asset !== null && (!entry.civilizations || (entry.civilizations.length >= 1 && entry.civilizations.length <= 4 && entry.civilizations.every(civ => civ === 0 || civ === 255)))
+}
 
 const validMapAsset = (name: string): boolean => name === 't1' || /^gold-[1-9]\d*-[a-f0-9]{16}$/.test(name)
 
@@ -10,7 +16,7 @@ export async function loadGoldMapCatalog(): Promise<GoldMapEntry[]> {
   if (!response.ok) throw new Error('No local Gold map catalog. Run Setup-Mod.bat with your installed Gold Edition.')
   const raw = await response.json() as { version?: number, playableMissionsVerified?: boolean, maps?: GoldMapEntry[] }
   if (raw?.version !== 1 || raw.playableMissionsVerified !== false || !Array.isArray(raw.maps) || raw.maps.length > 100000
-    || raw.maps.some(map => !map || typeof map.path !== 'string' || !/^[a-f0-9]{64}$/.test(map.sha256) || (map.asset !== null && (typeof map.asset !== 'string' || !validMapAsset(map.asset))))) throw new Error('The Gold map catalog is invalid.')
+    || raw.maps.some(map => !map || typeof map.path !== 'string' || !/^[a-f0-9]{64}$/.test(map.sha256) || (map.asset !== null && (typeof map.asset !== 'string' || !validMapAsset(map.asset))) || (map.civilizations !== undefined && (!Array.isArray(map.civilizations) || map.civilizations.length > 20 || map.civilizations.some(civ => !Number.isInteger(civ) || civ < 0 || civ > 255))))) throw new Error('The Gold map catalog is invalid.')
   return raw.maps
 }
 

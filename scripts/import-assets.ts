@@ -401,15 +401,16 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     version: 1, source: { path: 'Map/TUTORIAL/T1.MAP', sha256: provenanceInputs.get(tutorialInput)!.sha256, version: tutorial.format.version }, size: tutorial.area.size,
     layers: { elevation: layer(tutorial.area.elevation), landscape: layer(tutorial.area.landscape), objects: layer(tutorial.area.objects), resourceType: layer(tutorial.area.resourceType), resourceAmount: layer(tutorial.area.resourceAmount) },
     players: tutorial.players, settlers: tutorial.settlers, buildings: tutorial.buildings, stacks: tutorial.stacks,
+    ...(gogPath ? { originalMission: { info: tutorial.info, teams: tutorial.teams, victory: tutorial.victory, questText: tutorial.questText, questTip: tutorial.questTip, owner: layer(tutorial.area.owner), accessibility: layer(tutorial.area.accessibility) } } : {}),
   }))
   addOutput('maps/t1.json', ['tutorials'], [tutorialInput], [`${tutorialInput}:decoded-parts=${tutorial.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${tutorial.diagnostics.length}`])
   console.log(`Converted the original tutorial map: ${tutorial.area.size}x${tutorial.area.size}, ${tutorial.players.length} players, ${tutorial.diagnostics.length} decoder diagnostics.`)
   if (gogPath) {
     // Preserve exact source identities and report decoder failures individually.
     // This catalog is explicitly local-only under the existing Gold policy.
-    const catalog: { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, diagnostics?: number, unsupportedParts?: number, error?: string }[] = []
+    const catalog: { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string }[] = []
     const inputs = [tutorialInput]
-    catalog.push({ path: 'Map/TUTORIAL/T1.MAP', sha256: provenanceInputs.get(tutorialInput)!.sha256, asset: 't1', size: tutorial.area.size, singlePlayer: tutorial.info.singlePlayer, diagnostics: tutorial.diagnostics.length, unsupportedParts: tutorial.parts.filter(part => !part.decoded).length })
+    catalog.push({ path: 'Map/TUTORIAL/T1.MAP', sha256: provenanceInputs.get(tutorialInput)!.sha256, asset: 't1', size: tutorial.area.size, singlePlayer: tutorial.info.singlePlayer, civilizations: tutorial.players.map(player => player.civilization), diagnostics: tutorial.diagnostics.length, unsupportedParts: tutorial.parts.filter(part => !part.decoded).length })
     for (const path of goldMapPaths) {
       const bytes = await readFile(resolve(source, path))
       const input = addInput(`gog:${path}`, 'original-file', path, bytes)
@@ -431,10 +432,11 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
         version: 1, source: { path, sha256: digest, version: decoded.format.version }, size: decoded.area.size,
         layers: { elevation: layer(decoded.area.elevation), landscape: layer(decoded.area.landscape), objects: layer(decoded.area.objects), resourceType: layer(decoded.area.resourceType), resourceAmount: layer(decoded.area.resourceAmount) },
         players: decoded.players, settlers: decoded.settlers, buildings: decoded.buildings, stacks: decoded.stacks,
+        originalMission: { info: decoded.info, teams: decoded.teams, victory: decoded.victory, questText: decoded.questText, questTip: decoded.questTip, owner: layer(decoded.area.owner), accessibility: layer(decoded.area.accessibility) },
       }))
       const category: ContentCategory = /^Map\/TUTORIAL\//i.test(path) ? 'tutorials' : decoded.info.singlePlayer ? 'mission-runtime-data' : 'skirmish-maps'
-      addOutput(target, [category], [input], [`${input}:decoded-parts=${decoded.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${decoded.diagnostics.length}; terrain and starting entities only`])
-      catalog.push({ path, sha256: digest, asset, size: decoded.area.size, singlePlayer: decoded.info.singlePlayer, diagnostics: decoded.diagnostics.length, unsupportedParts: decoded.parts.filter(part => !part.decoded).length })
+      addOutput(target, [category], [input], [`${input}:decoded-parts=${decoded.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${decoded.diagnostics.length}; terrain, starting entities and unexecuted original mission records`])
+      catalog.push({ path, sha256: digest, asset, size: decoded.area.size, singlePlayer: decoded.info.singlePlayer, civilizations: decoded.players.map(player => player.civilization), diagnostics: decoded.diagnostics.length, unsupportedParts: decoded.parts.filter(part => !part.decoded).length })
     }
     await Bun.write(resolve(output, 'maps/gold-catalog.json'), JSON.stringify({ version: 1, playableMissionsVerified: false, maps: catalog }, null, 2))
     addOutput('maps/gold-catalog.json', ['generated-metadata'], inputs, ['Installed original MAP source identities, conversion results and decoder diagnostic counts'])

@@ -9,6 +9,7 @@ import { chooseMenu, initialMenu, LABELS, menuImage, MENUS, openMenu } from '../
 import type { Game, MountOptions } from '../game/controller'
 import { parseMapSeed } from '../game/setup'
 import { GOLD_FACTIONS, GOLD_SIZES } from '../game/new-game'
+import { sandboxCandidate } from '../game/maps'
 import type { GoldFaction, GoldSize } from '../game/new-game'
 import { goodIcon, goodName } from '../game/good-icons'
 import { matchLink, showMatch } from '../game/multiplayer'
@@ -64,7 +65,7 @@ const goldSize = state<GoldSize>(128)
 const goldOpponents = state(1)
 const goldBusy = state(false)
 const goldMap = state('')
-const goldMapChoices = derived(() => view().goldMaps.filter(entry => entry.asset !== null))
+const goldMapChoices = derived(() => view().goldMaps.filter(sandboxCandidate))
 const goldChoices = derived(() => view().goldFactions)
 function openRestart(): void {
   if (confirmRestart()) { closeRestart(); return }
@@ -247,6 +248,7 @@ onDestroy(() => game?.dispose())
               </select>
               <p class="guide-note">Experimental: only Roman/free-choice maps with up to four players can start. Original scripts, objectives and teams are not executed. Unsupported starts are refused.</p>
             </fieldset>
+            <p :if="view().goldMaps.length" class="guide-note">{{ goldMapChoices().length }} sandbox candidates out of {{ view().goldMaps.length }} installed maps. Other maps require more engine support.</p>
             <p :if="view().goldMapError" class="guide-note">{{ view().goldMapError }}</p>
             <fieldset :if="!goldMap()"><legend>Your civilization</legend><div class="flex flex-wrap gap-2">
               <button :for="faction in goldChoices()" type="button" class="quiet-button" :aria-pressed="goldFaction() === faction || (!goldChoices().includes(goldFaction()) && goldChoices()[0] === faction)" @click="goldFaction.set(faction)">{{ GOLD_FACTIONS[faction].name }}</button>
