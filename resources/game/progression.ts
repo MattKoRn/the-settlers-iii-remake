@@ -45,6 +45,7 @@ export interface ProgressView {
   autoPlay: boolean
   autoCamera: boolean
   cameraSubject: string
+  autoAdvice: string
   battle: boolean
   manualOverride: boolean
   banked: number
@@ -52,7 +53,7 @@ export interface ProgressView {
   nextOfflineSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, cameraSubject: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, cameraSubject: '', autoAdvice: '', battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {

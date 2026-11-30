@@ -77,7 +77,7 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
  * Uses one matching civilization engineering profile, never the original mission script. */
-export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman'): { session: Session, warnings: number } {
+export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0): { session: Session, warnings: number } {
   validateMapSeed(seed)
   const input = asset.input
   const faction = originalMapFaction(input.players.map(player => player.civilization), preferredFaction)
@@ -86,7 +86,13 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
   const profile = GOLD_FACTIONS[faction].profile
   const slots = originalPlayerSlots(input.players, fixed)
   const world = worldFromOriginal(profile, input, true, fixed)
-  const players: PlayerSetup[] = world.players.map((player, index) => ({ ...player, controller: index ? 'computer' : 'human' }))
+  // The local controller always uses engine player 1. Reorder the original
+  // slots and their complete starts together, retaining source palette IDs.
+  // Translated campaign goals are for the original first seat only.
+  if (!Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat >= slots.length || (objectives === true && humanSeat !== 0)) throw new RangeError('Choose a valid original player seat for this mode.')
+  const order = [humanSeat, ...slots.map((_, index) => index).filter(index => index !== humanSeat)]
+  const selectedSlots = order.map(index => slots[index]!)
+  const players: PlayerSetup[] = order.map((index, position) => ({ ...world.players[index]!, controller: position ? 'computer' : 'human' }))
   let mission: MissionDefinition | undefined
   if (objectives === 'conquest') mission = goldElimination(players.length)
   else if (objectives) {
@@ -101,7 +107,7 @@ export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, obj
     mission = translated.definition
   }
   const mode = objectives === 'conquest' ? 'conquest' : objectives ? 'objectives' : 'sandbox'
-  const id = faction === 'roman' ? `gold-map-${mode}-v1:${slots.join('-')}` : `gold-map-${mode}-v2:${faction}:${slots.join('-')}`
+  const id = faction === 'roman' ? `gold-map-${mode}-v1:${selectedSlots.join('-')}` : `gold-map-${mode}-v2:${faction}:${selectedSlots.join('-')}`
   const session = createSession({ rules: profile, map: world.map, seed, players, piles: world.piles, ...(mission ? { mission } : {}),
     content: { id, digest: asset.source.sha256 } })
   if (Object.keys(session.skipped).length || players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1))) {

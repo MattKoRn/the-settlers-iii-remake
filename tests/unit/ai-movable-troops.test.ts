@@ -129,3 +129,15 @@ test('an assault threshold excludes the soldiers required to keep garrisons occu
   expect(o.view.buildings.some(b => b.owner === 2)).toBe(true)
   expect(economicAI(1, { military: { ...policy, attackAt: 2 } }).decide(o).some(order => order.type === 'attack')).toBe(false)
 })
+
+
+test('military AI purchases the lowest available rank with observed manna', () => {
+  const { s } = frontier()
+  const o = observe(s, 1)
+  expect(o.view.religion).not.toBeNull()
+  o.view.religion!.manna = o.view.religion!.next!
+  const order = economicAI(1, { military: policy }).decide(o).find(command => command.type === 'promote')
+  expect(order).toMatchObject({ type: 'promote', profession: 'bowman' })
+  expect(s.view(1).religion?.manna).toBe(0)
+  s.dispose()
+})

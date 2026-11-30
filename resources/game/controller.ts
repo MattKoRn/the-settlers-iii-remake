@@ -301,6 +301,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let progressHeartbeat = 0, profileHidden = !!progress && document.hidden
   let cameraHoldUntil = 0, cameraFocusId: number | null = null, cameraRecheck = 0, cameraTourAt = 0
   let manualUntilTick = 0
+  let lastPaintKey = '', lastPaintAt = 0
   const holdCamera = (): void => { const now = performance.now(); cameraHoldUntil = now + 5000; cameraTourAt = cameraHoldUntil + CAMERA_TOUR_MS }
   let ownAI: EconomicAI | null = null
   let rivals = new Map<number, Levels>()
@@ -343,6 +344,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (progress) {
       value.progress = progress.snapshot()
       value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick
+      value.progress.autoAdvice = progress.view.autoPlay && !value.progress.manualOverride ? (session?.state.mission?.outcome[me] === 'won' ? 'Victory — automation complete' : session?.state.mission?.outcome[me] === 'lost' ? 'Defeat — automation stopped' : ownAI?.diagnosis[0]?.detail ?? 'Developing settlement') : ''
       const focus = cameraFocusId === null ? undefined : session?.state.settlers.get(cameraFocusId)
       value.progress.cameraSubject = !progress.view.autoCamera ? '' : performance.now() < cameraHoldUntil ? 'Manual control' : focus && focus.owner === me && !focus.inside && focus.action !== 'inside' && !focus.soldier?.treatment ? focus.profession.replace(/-/g, ' ') : 'Settlement'
     }
@@ -415,12 +417,13 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
     cameraFocusId = null; cameraHoldUntil = 0; cameraRecheck = 0; cameraTourAt = 0; manualUntilTick = 0
     sinceUpdate = sinceSave = sinceMinimap = 0
+    lastPaintKey = ''; lastPaintAt = 0
     troops = createTroops(() => session, me)
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
     computers = next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => ({ ai: economicAI(p.id, { military: RIVAL_MILITARY }), sequence: { next: nextSeq(p.id) } }))
     if (progress) {
-      progress.view.battle = next.state.players.some(p => p.id !== me && p.controller === 'computer')
+      progress.view.battle = next.state.mission?.outcome[me] !== 'won' && next.state.players.some(p => p.id !== me && p.controller === 'computer')
       // Peaceful settlement automation should not divert scarce tools and
       // building materials into an army that has no opponent.
       ownAI = economicAI(me, progress.view.battle ? { military: RIVAL_MILITARY } : {})
@@ -808,7 +811,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const clock = useAnimationFrame(delta => {
     if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
     if (session && ready && assetsReady && speed > 0 && !modal() && !profileHidden) {
-      progress?.activeTime(Math.min(delta, 1000) / 1000)
+      if (progress && session.state.mission?.outcome[me] !== 'lost') progress.activeTime(Math.min(delta, 1000) / 1000)
       // Fixed simulation ticks make the economy independent of the display refresh rate.
       sinceUpdate += delta; sinceSave += delta
       accumulator = Math.min(accumulator + delta / 1000 * speed * session.rules.tickRate, session.rules.tickRate * 2)
@@ -829,6 +832,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         } while (completed < ticks && performance.now() < deadline)
         accumulator -= completed
       }
+      // A won conquest no longer has a combat reward gate. Defeat does not
+      // grant this benefit; restarting still retains previously banked time.
+      if (progress?.view.battle && session.state.mission?.outcome[me] === 'won') progress.view.battle = false
       if (sinceUpdate >= 250) { sinceUpdate = 0; emit() }
       sinceMinimap += delta
       if (sinceMinimap >= (session.state.map.width * session.state.map.height > 65536 ? 1000 : 500)) { sinceMinimap = 0; drawOverview() }
@@ -868,15 +874,32 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
           renderer.camera.y = y + (renderer.camera.y - y) * blend
         }
       }
+      const wasFiltered = renderer.xbrzEnabled(), reduced = reduceMotion(), marked = troops.selected()
+      // Paused/static scenes do not need 60 identical expensive composites.
+      // Interaction and resize still redraw immediately; periodic repaint
+      // also detects a lost WebGL context even while the game is paused.
+      const { x, y, zoom } = renderer.camera
+      const key = JSON.stringify([session.state.tick, x, y, zoom, canvas.width, canvas.height, assetsReady, wasFiltered, reduced, cursor, tool, selected, marked, band])
+      const now = performance.now()
+      if ((speed === 0 || modal()) && key === lastPaintKey && now - lastPaintAt < 250) return
+      lastPaintKey = key; lastPaintAt = now
       const placement = tool && cursor && session.context.building.has(tool) ? session.placement(me, tool, cursor.x, cursor.y) : null
-      const wasFiltered = renderer.xbrzEnabled()
-      renderer.draw(session, { player: me, cursor, tool, selected, time: elapsed, reduceMotion: reduceMotion(), placement, marked: new Set(troops.selected()), band })
+      renderer.draw(session, { player: me, cursor, tool, selected, time: elapsed, reduceMotion: reduced, placement, marked: new Set(marked), band })
       if (wasFiltered && !renderer.xbrzEnabled()) report('xBRZ is unavailable at this display size or GPU state. Original graphics restored.')
     }
   })
   emit()
   return {
     toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
+    nextCameraSubject() {
+      if (!ready || !session || !progress?.view.autoCamera || modal() || tool || pointer) return
+      const target = chooseCameraTarget(session.state.settlers.values(), me, cameraFocusId, true, true)
+      const focus = target ?? castle()
+      cameraFocusId = target?.id ?? null
+      cameraHoldUntil = 0; cameraRecheck = performance.now() + 250; cameraTourAt = performance.now() + CAMERA_TOUR_MS
+      if (focus) renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
+      drawOverview(); emit()
+    },
     claimPeacefulUpgrade(batch = false) {
       if (!ready || !session || !progress?.view.open || progress.view.offline) return
       const notice = progress.claimPeaceful(batch ? 50 : 1)
@@ -943,7 +966,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       setupOpen = open || !session
       emit()
     },
-    async restartGoldMap(assetId: string, requestedSeed?: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman') {
+    async restartGoldMap(assetId: string, requestedSeed?: number, objectives: boolean | 'conquest' = false, preferredFaction: GoldFaction = 'roman', humanSeat = 0) {
       if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.length) throw new Error('Original map sandbox is not ready.')
       const entry = goldMaps.find(map => map.asset === assetId)
       if (!entry) throw new Error('Choose a converted original map.')
@@ -954,7 +977,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       const faction = originalMapFaction(asset.input.players.map(player => player.civilization), preferredFaction)
       if (!faction) throw new Error('This map needs a supported single civilization and one to twenty players.')
       if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
-      const result = createOriginalSandbox(asset, seed, objectives, preferredFaction)
+      const result = createOriginalSandbox(asset, seed, objectives, preferredFaction, humanSeat)
       adopt(result.session); setupOpen = false; speed = 1
       report(`${objectives === 'conquest' ? 'Original map conquest' : objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)
       void persist()

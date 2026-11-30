@@ -179,3 +179,15 @@ test('original conquest is a separate identity with a restorable elimination mis
   copy.dispose(); session.dispose()
   expect(goldElimination(20).triggers).toHaveLength(40)
 })
+
+
+test('original map seat selection keeps source colors and start locations together', () => {
+  const { session } = createOriginalSandbox(originalFixture(), 2, 'conquest', 'roman', 1)
+  expect(session.identity.content.id).toBe('gold-map-conquest-v1:5-2')
+  expect(session.state.players.map(p => p.name)).toEqual(['Rival', 'Rome'])
+  expect([...session.state.buildings.values()].find(b => b.owner === 1)?.x).toBe(72)
+  const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+  expect(copy.checksum()).toBe(session.checksum())
+  copy.dispose(); session.dispose()
+  expect(() => createOriginalSandbox(originalFixture(), 2, true, 'roman', 1)).toThrow('valid original player seat')
+})

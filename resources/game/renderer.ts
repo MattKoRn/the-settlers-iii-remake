@@ -221,7 +221,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     // zooming out. Original 100% rendering keeps its existing 2x backing grid.
     const scale = Math.max(0.5, Math.min(2, 2 ** Math.ceil(Math.log2(camera.zoom * 2))))
     if (terrainSession !== session || terrainPlayer !== options.player || chunkScale !== scale) { clearChunks(); terrainSession = session; terrainPlayer = options.player; chunkScale = scale }
-    ctx!.imageSmoothingEnabled = camera.zoom < 1
+    // Enhanced mode softens enlarged sprite samples before the edge-aware
+    // pass. Keep the native pixel grid in original mode at zoom >= 1.
+    ctx!.imageSmoothingEnabled = camera.zoom < 1 || (!!xbrz && camera.zoom >= 1.5)
+    if (xbrz && ctx!.imageSmoothingEnabled) ctx!.imageSmoothingQuality = 'medium'
     // Terrain chunks are rebuilt when terrain, territory or sight changes.
     const signature = `${state.navigation}:${Math.floor(state.tick / rules.visibility.interval)}`
     const geometrySignature = `${state.navigation}:${state.tick}`

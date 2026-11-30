@@ -14,7 +14,7 @@ function rank(s: Settler, player: number): number {
 /** Pure presentation policy: stay with the current subject unless a higher
  * priority appears; tour equally active civilians periodically, never cut
  * away from a battle just because the tour timer expired. */
-export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, current: number | null, rotate = false): Settler | undefined {
+export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, current: number | null, rotate = false, explicit = false): Settler | undefined {
   let best = 0, first: Settler | undefined, following: Settler | undefined, previous: Settler | undefined
   for (const s of settlers) {
     // A worker pausing between jobs remains a valid subject instead of
@@ -26,5 +26,5 @@ export function chooseCameraTarget(settlers: Iterable<Settler>, player: number, 
     if (s.id === current) previous = s
     if (current !== null && s.id > current && (!following || s.id < following.id)) following = s
   }
-  return previous && (!rotate || best !== 2) ? previous : previous ? following ?? first : first
+  return previous && (!rotate || (best !== 2 && !explicit)) ? previous : previous ? following ?? first : first
 }

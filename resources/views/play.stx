@@ -65,14 +65,16 @@ const goldSize = state<GoldSize>(128)
 const goldOpponents = state(1)
 const goldBusy = state(false)
 const goldMap = state('')
+const goldSeat = state(0)
 const goldObjectives = state<boolean | 'conquest'>(false)
 const goldMapChoices = derived(() => view().goldMaps.filter(entry => sandboxCandidate(entry) && (entry.civilizations?.every(civ => civ === 255) ? view().goldFactions.length > 0 : view().goldFactions.includes(originalMapFaction(entry.civilizations)!))))
 const goldMapFreeChoice = derived(() => !!goldMap() && !!view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.every(civ => civ === 255))
+const goldSeatOptions = derived(() => Array.from({ length: view().goldMaps.find(entry => entry.asset === goldMap())?.civilizations?.length ?? 1 }, (_, i) => i))
 const goldChoices = derived(() => view().goldFactions)
 function openRestart(): void {
   if (confirmRestart()) { closeRestart(); return }
   if (goldChoices().length) {
-    seedDraft.set(''); seedError.set(''); goldMap.set(''); goldObjectives.set(false)
+    seedDraft.set(''); seedError.set(''); goldMap.set(''); goldSeat.set(0); goldObjectives.set(false)
     const current = view().civilization as GoldFaction
     goldFaction.set(goldChoices().includes(current) ? current : goldChoices()[0]!)
     game?.setNewGameSetup(true)
@@ -89,7 +91,7 @@ async function startGold(): Promise<void> {
   try {
     const seed = parseMapSeed(seedDraft())
     seedError.set('')
-    if (goldMap()) await game.restartGoldMap(goldMap(), seed, goldObjectives(), goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0])
+    if (goldMap()) await game.restartGoldMap(goldMap(), seed, goldObjectives(), goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0], goldObjectives() === true || !goldSeatOptions().includes(goldSeat()) ? 0 : goldSeat())
     else {
       const faction = goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0]
       if (!faction) throw new Error('No complete GOG civilization graphics were imported.')
@@ -218,9 +220,11 @@ onDestroy(() => game?.dispose())
           <button type="button" class="map-button" :disabled="!view().ready" @click="game?.toggleUpgrades()" title="Permanent upgrades (U)">Upgrades (U)</button>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoPlay" @click="game?.toggleAutoPlay()" title="Toggle economy and army autoplay (A)">Auto (A): {{ view().progress.autoPlay ? 'On' : 'Off' }}</button>
           <span :if="view().progress.manualOverride" class="guide-note" role="status">Manual override</span>
+          <span :if="view().progress.autoAdvice" class="guide-note" :title="view().progress.autoAdvice">AI: {{ view().progress.autoAdvice }}</span>
           <span :if="view().progress.banked > 0" class="guide-note" title="Earned permanent upgrade rewards">{{ formatNumber(view().progress.banked) }} ready</span>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoCamera" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.autoCamera ? 'On' : 'Off' }}</button>
           <span :if="view().progress.cameraSubject" class="guide-note">Following: {{ view().progress.cameraSubject }}</span>
+          <button :if="view().progress.autoCamera" type="button" class="map-button" :disabled="!view().ready" @click="game?.nextCameraSubject()" title="Switch to another equally interesting unit">Next view</button>
         </div>
         <div class="guide-panel" :if="showGuide()" tabindex="0" role="region" aria-label="Playing guide">
           <h2>Every good is carried.</h2>
@@ -247,13 +251,14 @@ onDestroy(() => game?.dispose())
             <p>Original GOG graphics detected. Choose a generated game or an experimental imported-map sandbox.</p>
             <fieldset :if="goldMapChoices().length">
               <legend>Map source</legend>
-              <select x-model="goldMap" aria-label="Original map sandbox" class="w-full bg-transparent border border-white/20 rounded px-2 py-2">
+              <select x-model="goldMap" @change="goldSeat.set(0)" aria-label="Original map sandbox" class="w-full bg-transparent border border-white/20 rounded px-2 py-2">
                 <option value="">Generated map</option>
                 <option :for="entry in goldMapChoices()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
               </select>
               <p class="guide-note">Experimental: maps with up to twenty players of a single civilization can start. Free-choice slots use the map's fixed civilization, or your chosen civilization if every slot is free choice. Original scripts and teams are not executed. Unsupported starts are refused.</p>
             </fieldset>
             <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === true" @click="goldObjectives.set(true)">Translated objectives (experimental)</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives() === 'conquest'" @click="goldObjectives.set('conquest')">Conquest</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. Conquest uses remake rules: capture every rival's last military building. If refused, try free sandbox.</p></fieldset>
+            <fieldset :if="goldMap() && goldObjectives() !== true && goldSeatOptions().length > 1"><legend>Your original starting seat</legend><div class="flex flex-wrap gap-2"><button :for="seat in goldSeatOptions()" type="button" class="quiet-button" :aria-pressed="goldSeat() === seat" @click="goldSeat.set(seat)">Player {{ seat + 1 }}</button></div><p class="guide-note">Choose a different starting settlement. Translated objectives use the original first seat.</p></fieldset>
             <p :if="view().goldMaps.length" class="guide-note">{{ goldMapChoices().length }} sandbox candidates out of {{ view().goldMaps.length }} installed maps. Other maps require more engine support.</p>
             <p :if="view().goldMapError" class="guide-note">{{ view().goldMapError }}</p>
             <fieldset :if="!goldMap() || goldMapFreeChoice()"><legend>Your civilization</legend><div class="flex flex-wrap gap-2">
@@ -295,7 +300,7 @@ onDestroy(() => game?.dispose())
             <p>Military levels have no level limit; final damage is bounded to 0.25–4× base. Each production upgrade stops at level 50 (half the original work time).</p>
             <p>Banked {{ view().progress.battle ? 'kill' : 'settlement' }} rewards: <strong>{{ formatNumber(view().progress.banked) }}</strong>. Next reward earned in {{ formatNumber(view().progress.nextDropSeconds) }} active seconds.</p>
             <progress class="w-full" aria-label="Progress toward next active reward" :value="DROP_SECONDS - view().progress.nextDropSeconds" :max="DROP_SECONDS"></progress>
-            <p :if="!view().progress.battle" class="guide-note">Peaceful settlements can claim earned rewards without combat.</p>
+            <p :if="!view().progress.battle" class="guide-note">Peaceful settlements and victorious matches can claim earned rewards without further combat.</p>
             <button :if="!view().progress.battle" type="button" class="quiet-button" :disabled="view().progress.banked < 1" @click="game?.claimPeacefulUpgrade()">Claim one settlement reward</button>
             <button :if="!view().progress.battle && view().progress.banked > 1" type="button" class="quiet-button" @click="game?.claimPeacefulUpgrade(true)">Claim up to 50 rewards</button>
             <p class="guide-note">Next offline reward: {{ formatNumber(view().progress.nextOfflineSeconds) }} more offline seconds. Partial offline time carries over between visits.</p>
@@ -329,7 +334,8 @@ onDestroy(() => game?.dispose())
                 <span>+{{ formatNumber(view().progress.offline?.drops[item.id]) }} levels</span>
               </article>
             </div>
-            <p :if="!offlineRows().length">No upgrade dropped this time.</p>
+            <p :if="!offlineRows().length">No upgrade dropped this time. Partial offline progress is retained.</p>
+            <p class="guide-note">Next offline reward in {{ formatNumber(view().progress.nextOfflineSeconds) }} more offline seconds.</p>
             <p :if="view().progress.error" role="alert">{{ view().progress.error }}</p>
             <button type="button" class="primary-button" @click="game?.dismissOffline()">Continue to settlement</button>
           </DialogPanel>

@@ -27,3 +27,10 @@ test('brief idle moments retain a worker until a new active subject appears', ()
   expect(chooseCameraTarget([idle, active], 1, 2)?.id).toBe(3)
   expect(chooseCameraTarget([idle], 1, null)).toBeUndefined()
 })
+
+
+test('explicit camera cycling can change battle subjects without automatic combat cuts', () => {
+  const soldiers = [subject(2, 'walking', { soldier: { ...soldier, attack: 3 } }), subject(4, 'walking', { soldier: { ...soldier, attack: 3 } })]
+  expect(chooseCameraTarget(soldiers, 1, 2, true)?.id).toBe(2)
+  expect(chooseCameraTarget(soldiers, 1, 2, true, true)?.id).toBe(4)
+})

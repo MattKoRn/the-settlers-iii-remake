@@ -290,6 +290,16 @@ const ARMS: Want[] = [
   { building: 'barracks', count: 1, near: holdings, when: (_o, have) => have('weaponsmith') > 0 },
   { building: 'healers-hut', count: 1, near: holdings, when: (o, have) => have('barracks') > 0 && o.view.settlers.filter(s => s.owner === o.player && s.rank !== undefined && s.health !== undefined && s.health < (o.rules.professions.find(p => p.id === s.profession)?.soldier?.health[s.rank - 1] ?? 0)).length >= 2 },
 ]
+// Late military economy: actual offering chains differ by civilization.
+const OFFERINGS: Want[] = [
+  { building: 'winery', count: 1, near: holdings, when: (o, have) => o.rules.religion?.offering === 'wine' && have('barracks') > 0 },
+  { building: 'brewery', count: 1, near: holdings, when: (o, have) => o.rules.religion?.offering === 'keg' && have('barracks') > 0 && hasProducer(o, 'grain', 'active') && hasProducer(o, 'water', 'active') },
+  { building: 'rice-farm', count: 1, near: holdings, when: (o, have) => o.rules.religion?.offering === 'liquor' && have('barracks') > 0 },
+  { building: 'distillery', count: 1, near: holdings, when: (o, have) => o.rules.religion?.offering === 'liquor' && have('barracks') > 0 && hasProducer(o, 'rice', 'active') && hasProducer(o, 'coal', 'active') },
+  { building: 'beekeeper', count: 1, near: holdings, when: (o, have) => o.rules.religion?.offering === 'mead' && have('barracks') > 0 },
+  { building: 'mead-brewery', count: 1, near: holdings, when: (o, have) => o.rules.religion?.offering === 'mead' && have('barracks') > 0 && hasProducer(o, 'honey', 'active') && hasProducer(o, 'water', 'active') },
+  { building: 'small-temple', count: 1, near: holdings, when: (o, have) => !!o.rules.religion && have('barracks') > 0 && (hasProducer(o, o.rules.religion.offering, 'active') || free(o, o.rules.religion.offering) > 0) },
+]
 const MILITARY_STORED = ['spear', 'bow']
 
 /**
@@ -409,7 +419,7 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
 export function economicAI(player: number, options: { interval?: number, maxSites?: number, military?: MilitaryPolicy } = {}): EconomicAI {
   const interval = options.interval ?? 80, maxSites = options.maxSites ?? 2
   if (!Number.isSafeInteger(interval) || interval < 1 || !Number.isSafeInteger(maxSites) || maxSites < 0) throw new RangeError('Invalid AI decision cadence or construction quota')
-  const policy = options.military ? [...POLICY, ...ARMS] : POLICY, stored = options.military ? [...STORED, ...MILITARY_STORED] : STORED
+  const policy = options.military ? [...POLICY, ...ARMS, ...OFFERINGS] : POLICY, stored = options.military ? [...STORED, ...MILITARY_STORED] : STORED
   // Decisions derive only from the observation, never from memory, so a restored game decides the same way.
   const ai: EconomicAI = {
     player, interval, results: [], diagnosis: [],
@@ -471,7 +481,7 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const capacity = recoveryCapacity(o)
       const stoneRule = o.rules.buildings.find(b => b.id === 'stonecutter')!
       const stoneWant = POLICY.find(w => w.building === 'stonecutter')!
-      const stoneBudget = (stoneRule.cost.stone ?? 0) + o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active').reduce((n, b) => n + (o.rules.buildings.find(rule => rule.id === b.type)?.cost.stone ?? 0), 0)
+      const stoneBudget = (stoneRule.cost.stone ?? 0) + o.view.buildings.filter(b => b.owner === o.player && b.phase !== 'active' && !demolishing.has(b.id)).reduce((n, b) => n + (o.rules.buildings.find(rule => rule.id === b.type)?.cost.stone ?? 0), 0)
       // Keep the quarry's real budget even before granite is discovered.
       // Free piles can still be committed to existing sites, so conservatively
       // include those costs before promising stone to optional construction.
@@ -500,7 +510,11 @@ export function economicAI(player: number, options: { interval?: number, maxSite
       const have = (type: string): number => own(o, type)
       // Hungry mines put the fisher first, and buildings without workers put a residence first, whatever the usual order.
       const timber: Want[] = !o.view.buildings.some(b => b.owner === o.player && b.type === 'sawmill') && (have('woodcutter') > 0 || free(o, 'log') > 0) ? [{ building: 'sawmill', count: 1, near: home }] : []
-      const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...(shortHanded ? [{ building: 'small-residence', count: 4, near: holdings }] : []), ...policy]
+      const reserve = Math.ceil(o.view.population * o.settings.carrierRatio / 100)
+      const armyShort = !!options.military && have('barracks') > 0 && (o.view.professions.carrier ?? 0) < reserve + 5
+      const incoming = o.view.buildings.some(b => b.owner === o.player && !b.suspended && o.rules.buildings.some(rule => rule.id === b.type && rule.residents) && (b.phase !== 'active' || (b.residentsRemaining ?? 0) > 0))
+      const housing: Want[] = (shortHanded || armyShort) && !incoming ? [{ building: 'small-residence', count: Math.min(8, have('small-residence') + 1), near: holdings }] : []
+      const ordered = [...timber, ...(blockedDelivery ? [{ building: 'storage', count: 1, near: holdings }] : []), ...(hungry ? [{ building: 'fisher', count: 1, near: (o: Observation) => find(o, terrainPredicate(o, 'sea')) }] : []), ...housing, ...policy]
       for (const want of ordered as Want[]) {
         if (!o.rules.buildings.some(rule => rule.id === want.building) || have(want.building) >= want.count || (want.when && !want.when(o, have))) continue
         const anchors = want.near(o)
