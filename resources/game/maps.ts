@@ -5,7 +5,7 @@ import type { GoldFaction } from './new-game'
 export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string }
 
 /** A single session still has a single rules profile. All fixed civilization
- * slots must agree; free-choice slots adopt that faction (all-free defaults Roman).
+ * slots must agree; free-choice slots adopt that faction (all-free uses the selected faction, default Roman).
  * Catalogs predating civilization metadata still pass the full startup check. */
 export function originalMapFaction(civilizations?: readonly number[], preferred: GoldFaction = 'roman'): GoldFaction | null {
   if (civilizations === undefined) return 'roman'

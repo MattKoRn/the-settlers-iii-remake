@@ -1,4 +1,4 @@
-import { createXbrzFilter, MAX_XBRZ_INPUT_PIXELS } from './xbrz-filter'
+import { createXbrzFilter } from './xbrz-filter'
 import { sourceTerrainFace } from './terrain-faces'
 import { createTerrainMaterials } from './terrain-materials'
 import { paintTriangle } from './terrain-raster'
@@ -184,7 +184,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     }
     width = rect.width; height = rect.height
     // Retain the edge-aware filter on large displays by fitting its input budget.
-    pixelRatio = xbrz ? Math.min(1, Math.sqrt(MAX_XBRZ_INPUT_PIXELS / (Math.ceil(width) * Math.ceil(height)))) : Math.min(2, devicePixelRatio || 1)
+    pixelRatio = xbrz ? xbrz.inputScale(width, height) : Math.min(2, devicePixelRatio || 1)
     const backingWidth = Math.max(1, xbrz ? Math.floor(width * pixelRatio) : Math.round(width * pixelRatio))
     const backingHeight = Math.max(1, xbrz ? Math.floor(height * pixelRatio) : Math.round(height * pixelRatio))
     // Assigning even the existing canvas dimensions resets its state and backing store.

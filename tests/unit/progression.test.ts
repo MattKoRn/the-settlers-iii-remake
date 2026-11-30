@@ -222,3 +222,14 @@ test('peaceful batch claims spend at most fifty earned intervals and preserve th
   expect(p.kill()).not.toBeNull()
   expect(p.snapshot().banked).toBe(1)
 })
+
+
+test('invalid lifecycle timestamps cannot corrupt offline credit', () => {
+  const store = device(), p = new Progression(store, 1000, () => 0)
+  p.save(NaN)
+  p.resume(Infinity)
+  p.resume(-1)
+  p.resume(601000)
+  expect(total(p.view.levels)).toBe(1n)
+  expect(JSON.parse(store.getItem(PROFILE_KEY)!).lastSeen).toBe(601000)
+})

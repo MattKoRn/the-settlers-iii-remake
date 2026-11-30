@@ -133,6 +133,8 @@ export class Progression {
     return { ...this.view, banked: Math.floor(this.active / DROP_SECONDS), nextDropSeconds: Math.ceil(DROP_SECONDS - this.active % DROP_SECONDS), nextOfflineSeconds: Math.ceil(DROP_SECONDS - this.offlineRemainder), levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
   }
   save(now = Date.now()): void {
+    // Reject invalid timestamps without poisoning the persisted high-water mark.
+    if (!Number.isSafeInteger(now) || now < 0) return
     this.seen = Math.max(this.seen, now)
     if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
     try {
@@ -152,6 +154,7 @@ export class Progression {
     catch { this.view.error = 'Permanent profile could not be saved. Keep this window open and check device storage.' }
   }
   resume(now = Date.now()): void {
+    if (!Number.isSafeInteger(now) || now < 0) return
     const seconds = Math.max(0, (now - this.seen) / 1000)
     if (seconds > 0) {
       // Work in milliseconds to avoid floating-point drift across fractional tab switches.

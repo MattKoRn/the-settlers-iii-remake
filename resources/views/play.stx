@@ -89,7 +89,7 @@ async function startGold(): Promise<void> {
   try {
     const seed = parseMapSeed(seedDraft())
     seedError.set('')
-    if (goldMap()) await game.restartGoldMap(goldMap(), seed, goldObjectives(), goldFaction())
+    if (goldMap()) await game.restartGoldMap(goldMap(), seed, goldObjectives(), goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0])
     else {
       const faction = goldChoices().includes(goldFaction()) ? goldFaction() : goldChoices()[0]
       if (!faction) throw new Error('No complete GOG civilization graphics were imported.')
@@ -322,7 +322,7 @@ onDestroy(() => game?.dispose())
           <DialogPanel :flush="true" variant="center" className="restart-panel progression-panel">
             <DialogTitle as="h2">Welcome back!</DialogTitle>
             <p>You were away for <strong>{{ duration(view().progress.offline?.seconds ?? 0) }}</strong>.</p>
-            <p>Upgrades found: <strong>{{ formatNumber(offlineCount()) }}</strong>. All rewards have already been added to your permanent profile.</p>
+            <p>Upgrades found: <strong>{{ formatNumber(offlineCount()) }}</strong>. {{ view().progress.error ? 'Rewards are in this session; check the storage warning below.' : 'All rewards have already been added to your permanent profile.' }}</p>
             <div class="progress-grid">
               <article :for="item in offlineRows()" class="upgrade-card">
                 <strong>{{ item.sub }} / {{ item.name }}</strong>

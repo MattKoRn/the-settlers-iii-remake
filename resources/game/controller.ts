@@ -344,7 +344,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       value.progress = progress.snapshot()
       value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick
       const focus = cameraFocusId === null ? undefined : session?.state.settlers.get(cameraFocusId)
-      value.progress.cameraSubject = !progress.view.autoCamera ? '' : performance.now() < cameraHoldUntil ? 'Manual control' : focus && focus.owner === me && !focus.inside && !focus.soldier?.treatment ? (session?.context.profession.get(focus.profession)?.name ?? focus.profession) : 'Settlement'
+      value.progress.cameraSubject = !progress.view.autoCamera ? '' : performance.now() < cameraHoldUntil ? 'Manual control' : focus && focus.owner === me && !focus.inside && focus.action !== 'inside' && !focus.soldier?.treatment ? focus.profession.replace(/-/g, ' ') : 'Settlement'
     }
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
     update(value)
