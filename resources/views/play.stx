@@ -10,6 +10,7 @@ import type { Game } from '../game/controller'
 import { parseMapSeed } from '../game/setup'
 import { goodIcon, goodName } from '../game/good-icons'
 import { matchLink, showMatch } from '../game/multiplayer'
+import { duration, formatNumber, UPGRADES } from '../game/progression'
 
 const map = useRef<HTMLCanvasElement>('island')
 const overview = useRef<HTMLCanvasElement>('overview')
@@ -23,6 +24,18 @@ const SETTLERS = ['all', 'military', 'none'] as const
 function nextTerritory(): void { const at = TERRITORY.indexOf(view().minimap.territory); game?.overview({ territory: TERRITORY[(at + 1) % TERRITORY.length] }) }
 function nextSettlers(): void { const at = SETTLERS.indexOf(view().minimap.settlers); game?.overview({ settlers: SETTLERS[(at + 1) % SETTLERS.length] }) }
 const view = state(snapshot(null, null, 'Preparing your settlement...', 1))
+const upgradeTab = state<'Military' | 'Economy'>('Military')
+const upgradeSub = state('Swordsman')
+const upgradeTabs = ['Military', 'Economy'] as const
+const upgradeSubs = derived(() => [...new Set(UPGRADES.filter(u => u.tab === upgradeTab()).map(u => u.sub))])
+const upgradeRows = derived(() => UPGRADES.filter(u => u.tab === upgradeTab() && u.sub === upgradeSub()))
+const offlineRows = derived(() => UPGRADES.filter(u => view().progress.offline?.drops[u.id]))
+const offlineCount = derived(() => Object.values(view().progress.offline?.drops ?? {}).reduce((n, value) => n + BigInt(value), 0n).toString())
+function selectUpgradeTab(tab: 'Military' | 'Economy'): void {
+  upgradeTab.set(tab); upgradeSub.set(UPGRADES.find(u => u.tab === tab)?.sub ?? '')
+}
+function closeUpgrades(): void { if (view().progress.open) game?.toggleUpgrades() }
+function ignoreOfflineClose(): void { /* Only the explicit Continue button dismisses this report. */ }
 const selectedTool = state('')
 const menu = state(initialMenu())
 const mains = Object.keys(MENUS)
@@ -128,9 +141,9 @@ onDestroy(() => game?.dispose())
     </header>
 
     <section class="flex items-center resource-strip" aria-label="Goods in your settlement">
-      <div class="flex gap-2 items-center population" title="Settlers in your settlement"><span class="i-hugeicons-user-group" aria-hidden="true"></span><strong>{{ view().population }}</strong><small>settlers</small></div>
+      <div class="flex gap-2 items-center population" title="Settlers in your settlement"><span class="i-hugeicons-user-group" aria-hidden="true"></span><strong>{{ formatNumber(view().population) }}</strong><small>settlers</small></div>
       <div class="flex items-center stocks">
-        <div :for="item in stocked()" class="stock" :title="goodName(item.key)"><span class="stock-icon" :class="goodIcon(item.key)" aria-hidden="true"></span><span>{{ goodName(item.key) }}</span><strong>{{ item.amount }}</strong></div>
+        <div :for="item in stocked()" class="stock" :title="goodName(item.key)"><span class="stock-icon" :class="goodIcon(item.key)" aria-hidden="true"></span><span>{{ goodName(item.key) }}</span><strong>{{ formatNumber(item.amount) }}</strong></div>
       </div>
     </section>
 
@@ -155,6 +168,11 @@ onDestroy(() => game?.dispose())
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 2" @click="game?.speed(2)">2x</button>
           <button :if="!online" type="button" class="map-button" :aria-pressed="view().speed === 4" @click="game?.speed(4)">4x</button>
         </div>
+        <div :if="view().progress.enabled" class="progress-controls" aria-label="Permanent progression">
+          <button type="button" class="map-button" :disabled="!view().ready" @click="game?.toggleUpgrades()" title="Permanent upgrades (U)">Upgrades (U)</button>
+          <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoPlay" @click="game?.toggleAutoPlay()" title="Toggle economy autoplay (A)">Auto (A): {{ view().progress.autoPlay ? 'On' : 'Off' }}</button>
+          <button type="button" class="map-button" :disabled="!view().ready || view().progress.battle" :aria-pressed="view().progress.autoCamera || view().progress.battle" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.battle || view().progress.autoCamera ? 'On' : 'Off' }}</button>
+        </div>
         <div class="guide-panel" :if="showGuide()" tabindex="0" role="region" aria-label="Playing guide">
           <h2>Every good is carried.</h2>
           <p>Carriers fetch each plank and stone from where it lies. Diggers level the site, builders build it, and a worker needs the right tool before a workplace opens.</p>
@@ -165,7 +183,7 @@ onDestroy(() => game?.dispose())
           <p>A barracks turns carriers into swordsmen, pikemen and bowmen with the weapons delivered to it. Soldiers fill your towers; send them to hold ground or to attack an enemy tower. A building whose defenders have all fallen is taken with its goods and land.</p>
           <p>A thief looks like a carrier to your opponents until their soldiers come near. Click him, then right-click with Alt where he should pilfer; he brings the good home slowly. A healer's hut calls idle wounded soldiers and heals them; Tab keeps only the wounded among marked soldiers.</p>
           <p>Click a soldier or drag a rectangle to mark soldiers; Shift adds, Alt marks one type. Right-click to move them: Ctrl ignores enemies, Shift adds up to three waypoints, Alt patrols. Alt and a number stores a group, the number marks it, twice centers on it.</p>
-          <p>Drag with the right mouse button to pan. Scroll to zoom. Arrow keys select a tile, Enter builds. Space pauses, Escape cancels, H centers, S saves. Checkpoints run every 30 seconds and when the page is hidden.</p>
+          <p>Drag with the right mouse button to pan. Scroll to zoom. Arrow keys select a tile, Enter builds. Space pauses, Escape cancels, H centers, S saves. Checkpoints run every 30 seconds and when the page is hidden. U opens permanent upgrades and pauses the game; A toggles economy autoplay, C follows your units. Skirmishes always use army AI and the smooth friendly camera.</p>
           <p class="guide-note">Costs, doorstep and storage capacities follow the original manual. Timings, radii and population values are placeholders until original observations are recorded.</p>
           <p class="guide-note">Settlement rules: {{ view().rulesVersion }}. Saved settlements keep their original rules. Start a new settlement for the latest rules.</p>
           <p class="guide-note">Credit: The Settlers III is a game by Blue Byte, published by Ubisoft. Its original graphics and sound, from the free Amazons demo, are shown here by an unofficial, non-commercial fan project and belong to their owners. See the <a href="/credits">credits</a>; rights holders can reach chris@stacksjs.com.</p>
@@ -194,6 +212,53 @@ onDestroy(() => game?.dispose())
             </div>
           </DialogPanel>
         </Dialog>
+        <Dialog :open="view().progress.open" @close="closeUpgrades()" className="restart-dialog progression-dialog">
+          <DialogBackdrop />
+          <DialogPanel :flush="true" variant="center" className="restart-panel progression-panel">
+            <DialogTitle as="h2">Permanent upgrades</DialogTitle>
+            <p>50 upgrades. Levels are applied automatically when found and survive new settlements. The simulation is paused while this menu is open.</p>
+            <p>Military levels have no level limit. Each production upgrade stops at level 50 (half the original work time).</p>
+            <div class="progress-tabs" role="tablist" aria-label="Upgrade categories">
+              <button :for="tab in upgradeTabs" type="button" role="tab" :aria-selected="upgradeTab() === tab" class="quiet-button" @click="selectUpgradeTab(tab)">{{ tab }}</button>
+            </div>
+            <div class="progress-tabs" role="tablist" aria-label="Upgrade subcategories">
+              <button :for="sub in upgradeSubs()" type="button" role="tab" :aria-selected="upgradeSub() === sub" class="quiet-button" @click="upgradeSub.set(sub)">{{ sub }}</button>
+            </div>
+            <div class="progress-grid">
+              <article :for="item in upgradeRows()" class="upgrade-card">
+                <strong>{{ item.name }}</strong>
+                <span>Lv {{ formatNumber(view().progress.levels[item.id] ?? '0') }} / {{ item.cap === null ? '∞' : formatNumber(item.cap) }}</span>
+                <p>{{ item.description }}</p>
+              </article>
+            </div>
+            <p :if="view().progress.error" role="alert">{{ view().progress.error }}</p>
+            <button type="button" class="primary-button" @click="closeUpgrades()">Return to game (U)</button>
+          </DialogPanel>
+        </Dialog>
+        <Dialog :open="view().progress.offline !== null" @close="ignoreOfflineClose()" className="restart-dialog progression-dialog">
+          <DialogBackdrop />
+          <DialogPanel :flush="true" variant="center" className="restart-panel progression-panel">
+            <DialogTitle as="h2">Welcome back!</DialogTitle>
+            <p>You were away for <strong>{{ duration(view().progress.offline?.seconds ?? 0) }}</strong>.</p>
+            <p>Upgrades found: <strong>{{ formatNumber(offlineCount()) }}</strong>. All rewards have already been added to your permanent profile.</p>
+            <div class="progress-grid">
+              <article :for="item in offlineRows()" class="upgrade-card">
+                <strong>{{ item.sub }} / {{ item.name }}</strong>
+                <span>+{{ formatNumber(view().progress.offline?.drops[item.id]) }} levels</span>
+              </article>
+            </div>
+            <p :if="!offlineRows().length">No upgrade dropped this time.</p>
+            <p :if="view().progress.error" role="alert">{{ view().progress.error }}</p>
+            <button type="button" class="primary-button" @click="game?.dismissOffline()">Continue to settlement</button>
+          </DialogPanel>
+        </Dialog>
+        <details :if="view().progress.enabled" class="progress-chat" open>
+          <summary>Upgrade chat</summary>
+          <div role="log" aria-live="polite">
+            <p :for="line in view().progress.chat.slice(-5)" class="upgrade-message">{{ line }}</p>
+            <p :if="!view().progress.chat.length">No drops yet.</p>
+          </div>
+        </details>
         <div class="advisor"><span class="advisor-icon i-hugeicons-quill-pen-01" aria-hidden="true"></span><div><strong>Settlement dispatch</strong><p role="status" aria-live="polite">{{ view().message }}</p></div></div>
       </section>
 
@@ -216,7 +281,7 @@ onDestroy(() => game?.dispose())
             <button type="button" class="text-button" @click="nextSettlers()" title="Settlers display: all, soldiers only or none">Settlers: {{ view().minimap.settlers === 'all' ? 'all' : view().minimap.settlers === 'military' ? 'soldiers' : 'none' }}</button>
             <button type="button" class="text-button" :aria-pressed="view().minimap.buildings" @click="game?.overview({ buildings: !view().minimap.buildings })">Buildings: {{ view().minimap.buildings ? 'shown' : 'hidden' }}</button>
           </div>
-        <div class="settlement-heading" :if="menu().sub !== 'production'"><span class="eyebrow">YOUR SETTLEMENT</span><div class="flex items-center justify-between"><h1>{{ seatName() }}</h1><span class="settlement-count">{{ view().buildings }} {{ view().buildings === 1 ? 'building' : 'buildings' }}</span></div><p>Settlers <strong>{{ view().population }}</strong></p></div>
+        <div class="settlement-heading" :if="menu().sub !== 'production'"><span class="eyebrow">YOUR SETTLEMENT</span><div class="flex items-center justify-between"><h1>{{ seatName() }}</h1><span class="settlement-count">{{ formatNumber(view().buildings) }} {{ view().buildings === 1 ? 'building' : 'buildings' }}</span></div><p>Settlers <strong>{{ formatNumber(view().population) }}</strong></p></div>
         <section class="control-center" aria-label="Control center">
           <div :if="menu().main === 'buildings'">
             <div class="flex items-center justify-between section-heading"><h2>{{ LABELS[menu().sub] }} buildings</h2><button type="button" class="text-button" @click="inspect()">Inspect</button></div>
@@ -227,12 +292,12 @@ onDestroy(() => game?.dispose())
             </div>
           </div>
           <div :if="menu().main === 'goods' && menu().sub === 'inventory'">
-            <h2>Inventory</h2><p class="menu-note">Every good your settlement holds, wherever it lies. {{ view().carried }} {{ view().carried === 1 ? 'good is' : 'goods are' }} being carried right now.</p>
-            <ul class="profession-list"><li :for="item in view().goods"><span class="stock-icon" :class="goodIcon(item.key)" aria-hidden="true"></span><span>{{ goodName(item.key) }}</span><strong>{{ item.amount }}</strong></li></ul>
+            <h2>Inventory</h2><p class="menu-note">Every good your settlement holds, wherever it lies. {{ formatNumber(view().carried) }} {{ view().carried === 1 ? 'good is' : 'goods are' }} being carried right now.</p>
+            <ul class="profession-list"><li :for="item in view().goods"><span class="stock-icon" :class="goodIcon(item.key)" aria-hidden="true"></span><span>{{ goodName(item.key) }}</span><strong>{{ formatNumber(item.amount) }}</strong></li></ul>
           </div>
           <div :if="menu().main === 'goods' && menu().sub === 'tools'">
             <h2>Tools and weapons</h2><p class="menu-note">Ordered items are made first, top to bottom. Weights set how often each is made otherwise.</p>
-            <ul class="profession-list"><li :for="item in view().crafts"><span>{{ item.key }}{{ item.urgent ? ' (' + item.urgent + ' ordered)' : '' }}</span><span class="flex gap-2 items-center"><button type="button" class="text-button" :disabled="!view().ready" @click="game?.urgent(item.key)" :aria-label="'Order one ' + item.key">Order</button><button type="button" class="text-button" @click="game?.weight(item.key, -1)" :aria-label="'Make ' + item.key + ' less often'">-</button><meter min="0" max="10" :value="item.weight" :aria-label="item.key + ' priority'"></meter><button type="button" class="text-button" @click="game?.weight(item.key, 1)" :aria-label="'Make ' + item.key + ' more often'">+</button></span></li></ul>
+            <ul class="profession-list"><li :for="item in view().crafts"><span>{{ item.key }}{{ item.urgent ? ' (' + formatNumber(item.urgent) + ' ordered)' : '' }}</span><span class="flex gap-2 items-center"><button type="button" class="text-button" :disabled="!view().ready" @click="game?.urgent(item.key)" :aria-label="'Order one ' + item.key">Order</button><button type="button" class="text-button" @click="game?.weight(item.key, -1)" :aria-label="'Make ' + item.key + ' less often'">-</button><meter min="0" max="10" :value="item.weight" :aria-label="item.key + ' priority'"></meter><button type="button" class="text-button" @click="game?.weight(item.key, 1)" :aria-label="'Make ' + item.key + ' more often'">+</button></span></li></ul>
           </div>
           <div :if="menu().main === 'goods' && menu().sub === 'distribution'">
             <h2>Distribution</h2><p class="menu-note">When several kinds of building need the same good, each receives its share. A share of zero sends it none.</p>
@@ -242,11 +307,11 @@ onDestroy(() => game?.dispose())
           </div>
           <div :if="menu().main === 'goods' && menu().sub === 'transport'">
             <h2>Transport</h2><p class="menu-note">Goods higher in the chain are carried first. Marked goods go to storage areas.</p>
-            <ul class="profession-list"><li :for="item in view().transport"><span>{{ item.rank }}. {{ item.key }}</span><span class="flex gap-2 items-center"><button type="button" class="text-button" :aria-pressed="item.stored" @click="game?.store(item.key)">{{ item.stored ? 'Stored' : 'Store' }}</button><button type="button" class="text-button" @click="game?.priority(item.key, 'top')" :aria-label="'Carry ' + item.key + ' first'">Top</button><button type="button" class="text-button" @click="game?.priority(item.key, 'up')" :aria-label="'Carry ' + item.key + ' earlier'">Up</button><button type="button" class="text-button" @click="game?.priority(item.key, 'down')" :aria-label="'Carry ' + item.key + ' later'">Down</button><button type="button" class="text-button" @click="game?.priority(item.key, 'bottom')" :aria-label="'Carry ' + item.key + ' last'">Last</button></span></li></ul>
+            <ul class="profession-list"><li :for="item in view().transport"><span>{{ formatNumber(item.rank) }}. {{ item.key }}</span><span class="flex gap-2 items-center"><button type="button" class="text-button" :aria-pressed="item.stored" @click="game?.store(item.key)">{{ item.stored ? 'Stored' : 'Store' }}</button><button type="button" class="text-button" @click="game?.priority(item.key, 'top')" :aria-label="'Carry ' + item.key + ' first'">Top</button><button type="button" class="text-button" @click="game?.priority(item.key, 'up')" :aria-label="'Carry ' + item.key + ' earlier'">Up</button><button type="button" class="text-button" @click="game?.priority(item.key, 'down')" :aria-label="'Carry ' + item.key + ' later'">Down</button><button type="button" class="text-button" @click="game?.priority(item.key, 'bottom')" :aria-label="'Carry ' + item.key + ' last'">Last</button></span></li></ul>
           </div>
           <div :if="menu().main === 'settlers' && menu().sub === 'statistics'">
             <h2>Settler statistics</h2>
-            <ul class="profession-list"><li :for="item in view().professions"><span>{{ item.name }}</span><strong>{{ item.count }}</strong></li></ul>
+            <ul class="profession-list"><li :for="item in view().professions"><span>{{ item.name }}</span><strong>{{ formatNumber(item.count) }}</strong></li></ul>
           </div>
           <div :if="menu().main === 'settlers' && menu().sub === 'production'" class="production-statistics">
             <h2>Production statistics</h2>
@@ -254,15 +319,15 @@ onDestroy(() => game?.dispose())
             <p :if="!view().ready" class="menu-note" role="status">Preparing production statistics...</p>
             <table class="production-table" aria-label="Goods stock, production and consumption">
               <thead><tr><th scope="col">Good</th><th scope="col">Stock</th><th scope="col">Made</th><th scope="col">Used</th></tr></thead>
-              <tbody><tr :for="item in view().production"><th scope="row">{{ item.key }}</th><td data-figure="stock" data-label="Stock">{{ item.stock }}</td><td data-figure="produced" data-label="Made">{{ item.produced }}</td><td data-figure="consumed" data-label="Used">{{ item.consumed }}</td></tr></tbody>
+              <tbody><tr :for="item in view().production"><th scope="row">{{ item.key }}</th><td data-figure="stock" data-label="Stock">{{ formatNumber(item.stock) }}</td><td data-figure="produced" data-label="Made">{{ formatNumber(item.produced) }}</td><td data-figure="consumed" data-label="Used">{{ formatNumber(item.consumed) }}</td></tr></tbody>
             </table>
           </div>
           <div :if="menu().main === 'settlers' && menu().sub === 'occupations'">
             <h2>Occupations</h2>
             <ul class="profession-list">
-              <li><span>Carriers at least {{ view().carrierRatio }}%</span><span><button type="button" class="text-button" @click="game?.carrierRatio(-10)" aria-label="Lower the carrier ratio">-</button> <button type="button" class="text-button" @click="game?.carrierRatio(10)" aria-label="Raise the carrier ratio">+</button></span></li>
-              <li><span>Builders at most {{ view().limits.builders }}</span><span><button type="button" class="text-button" @click="game?.limit('builders', -1)" aria-label="Fewer builders">-</button> <button type="button" class="text-button" @click="game?.limit('builders', 1)" aria-label="More builders">+</button></span></li>
-              <li><span>Diggers at most {{ view().limits.diggers }}</span><span><button type="button" class="text-button" @click="game?.limit('diggers', -1)" aria-label="Fewer diggers">-</button> <button type="button" class="text-button" @click="game?.limit('diggers', 1)" aria-label="More diggers">+</button></span></li>
+              <li><span>Carriers at least {{ formatNumber(view().carrierRatio) }}%</span><span><button type="button" class="text-button" @click="game?.carrierRatio(-10)" aria-label="Lower the carrier ratio">-</button> <button type="button" class="text-button" @click="game?.carrierRatio(10)" aria-label="Raise the carrier ratio">+</button></span></li>
+              <li><span>Builders at most {{ formatNumber(view().limits.builders) }}</span><span><button type="button" class="text-button" @click="game?.limit('builders', -1)" aria-label="Fewer builders">-</button> <button type="button" class="text-button" @click="game?.limit('builders', 1)" aria-label="More builders">+</button></span></li>
+              <li><span>Diggers at most {{ formatNumber(view().limits.diggers) }}</span><span><button type="button" class="text-button" @click="game?.limit('diggers', -1)" aria-label="Fewer diggers">-</button> <button type="button" class="text-button" @click="game?.limit('diggers', 1)" aria-label="More diggers">+</button></span></li>
             </ul>
             <div class="flex gap-2 mt-3 specialists" aria-label="Specialists">
               <button type="button" class="quiet-button" :disabled="!view().ready" :aria-pressed="selectedTool() === 'pioneer'" @click="choose('pioneer')" title="Send a pioneer to claim land at the border">Pioneer</button>
@@ -276,17 +341,17 @@ onDestroy(() => game?.dispose())
             </div>
           </div>
           <div :if="menu().main === 'settlers' && menu().sub === 'military'" class="army-panel" aria-label="Army">
-          <div class="flex items-center justify-between"><h2>Army</h2><span class="ratio">Manna {{ view().army.manna }}{{ view().army.next !== null ? ', next promotion ' + view().army.next : '' }}</span></div>
-          <ul class="profession-list"><li :for="item in view().army.soldiers" class="flex-wrap" :data-profession="item.name"><span>{{ item.name }} <small>rank {{ item.rank }}</small>{{ item.queued ? ' (' + item.queued + ' ordered)' : '' }}<small class="block" :data-weapon="item.weapon">{{ item.weapon }} at barracks: {{ item.weapons }}</small></span><span class="flex gap-2 items-center"><strong>{{ item.count }}</strong><button type="button" class="text-button" :disabled="!view().ready" @click="game?.recruit(item.name)" :aria-label="'Recruit a ' + item.name">Recruit</button><button type="button" class="text-button" :disabled="!view().ready || !item.queued" @click="game?.cancelRecruit(item.name)" :aria-label="'Cancel a waiting ' + item.name + ' order'" title="Cancel one waiting order">Cancel</button><button type="button" class="text-button" :disabled="!view().ready || item.rank >= view().army.ranks" @click="game?.promote(item.name)" :aria-label="'Promote new ' + item.name + ' recruits'">Promote</button></span></li></ul>
+          <div class="flex items-center justify-between"><h2>Army</h2><span class="ratio">Manna {{ formatNumber(view().army.manna) }}{{ view().army.next !== null ? ', next promotion ' + formatNumber(view().army.next) : '' }}</span></div>
+          <ul class="profession-list"><li :for="item in view().army.soldiers" class="flex-wrap" :data-profession="item.name"><span>{{ item.name }} <small>rank {{ formatNumber(item.rank) }}</small>{{ item.queued ? ' (' + formatNumber(item.queued) + ' ordered)' : '' }}<small class="block" :data-weapon="item.weapon">{{ item.weapon }} at barracks: {{ formatNumber(item.weapons) }}</small></span><span class="flex gap-2 items-center"><strong>{{ formatNumber(item.count) }}</strong><button type="button" class="text-button" :disabled="!view().ready" @click="game?.recruit(item.name)" :aria-label="'Recruit a ' + item.name">Recruit</button><button type="button" class="text-button" :disabled="!view().ready || !item.queued" @click="game?.cancelRecruit(item.name)" :aria-label="'Cancel a waiting ' + item.name + ' order'" title="Cancel one waiting order">Cancel</button><button type="button" class="text-button" :disabled="!view().ready || item.rank >= view().army.ranks" @click="game?.promote(item.name)" :aria-label="'Promote new ' + item.name + ' recruits'">Promote</button></span></li></ul>
           <div class="flex gap-2 mt-3 specialists">
             <button type="button" class="quiet-button" :disabled="!view().ready" :aria-pressed="view().army.automatic" @click="game?.recruitAutomatic()" title="Recruit whenever a barracks has weapons">Recruit automatically</button>
             <button type="button" class="quiet-button" :disabled="!view().ready" :aria-pressed="selectedTool() === 'march'" @click="choose('march')" title="Send soldiers to a place or against an enemy building">Send soldiers</button>
           </div>
           <div :if="view().army.interventions.length" class="interventions" aria-label="Divine interventions">
-            <h3>Interventions <small>{{ view().army.priests }} {{ view().army.priests === 1 ? 'priest' : 'priests' }}</small></h3>
+            <h3>Interventions <small>{{ formatNumber(view().army.priests) }} {{ view().army.priests === 1 ? 'priest' : 'priests' }}</small></h3>
             <div class="goods-grid"><button :for="item in view().army.interventions" type="button" class="good-toggle" :disabled="!view().ready || !view().army.priests || view().army.manna < item.cost" :aria-pressed="selectedTool() === 'spell:' + item.id" @click="choose('spell:' + item.id)" :title="item.name"><span>{{ item.name }}</span><strong>{{ item.cost }}</strong></button></div>
           </div>
-          <p class="carried">{{ view().army.outside }} {{ view().army.outside === 1 ? 'soldier stands' : 'soldiers stand' }} outside the garrisons.{{ view().marked ? ' ' + view().marked + ' marked.' : '' }}</p>
+          <p class="carried">{{ formatNumber(view().army.outside) }} {{ view().army.outside === 1 ? 'soldier stands' : 'soldiers stand' }} outside the garrisons.{{ view().marked ? ' ' + formatNumber(view().marked) + ' marked.' : '' }}</p>
           </div>
         </section>
         <section ref="inspectedBuilding" class="inspector" :if="view().selected" aria-label="Selected building">
@@ -294,12 +359,12 @@ onDestroy(() => game?.dispose())
           <p>{{ view().selected?.description }}</p>
           <progress :value="view().selected?.progress" max="1" aria-label="Construction or work progress"></progress>
           <p class="worker-line">Worker: {{ view().selected?.worker }}</p>
-          <p class="worker-line" :if="view().selected?.garrison">Garrison: {{ view().selected?.garrison }}</p>
+          <p class="worker-line" :if="view().selected?.garrison">Garrison: {{ formatNumber(view().selected?.garrison) }}</p>
           <div :if="view().selected?.workArea">
-            <p class="working-area">Working area: tile {{ view().selected?.workArea?.x }}, {{ view().selected?.workArea?.y }}. Radius {{ view().selected?.workArea?.radius }}.</p>
+            <p class="working-area">Working area: tile {{ view().selected?.workArea?.x }}, {{ view().selected?.workArea?.y }}. Radius {{ formatNumber(view().selected?.workArea?.radius) }}.</p>
             <button type="button" class="text-button" :aria-pressed="selectedTool() === 'work-area:' + view().selected?.id" @click="game?.workArea()">Set working area</button>
           </div>
-          <ul class="stock-list" :if="view().selected?.stocks.length"><li :for="stock in view().selected?.stocks"><span>{{ stock.role }} {{ stock.good }}</span><strong>{{ stock.amount }}/{{ stock.capacity }}</strong></li></ul>
+          <ul class="stock-list" :if="view().selected?.stocks.length"><li :for="stock in view().selected?.stocks"><span>{{ stock.role }} {{ stock.good }}</span><strong>{{ formatNumber(stock.amount) }}/{{ formatNumber(stock.capacity) }}</strong></li></ul>
           <div class="flex gap-3 mt-2" :if="!view().selected?.castle"><button type="button" class="text-button" @click="game?.toggle()">{{ view().selected?.suspended ? 'Resume work' : 'Pause work' }}</button><button ref="tearDownButton" type="button" class="text-button tear-down" aria-haspopup="dialog" :aria-expanded="demolition() !== null" @click="requestDemolition()">Tear down</button></div>
         </section>
         <section class="objectives" :if="view().objectives.length" aria-label="Mission objectives" aria-live="polite" :data-outcome="view().outcome"><h2>{{ view().outcome === 'won' ? 'Mission won' : view().outcome === 'lost' ? 'Mission lost' : 'Objectives' }}</h2><ol><li :for="goal in view().objectives" :class="goal.status === 'complete' ? 'complete' : ''"><span :class="goal.status === 'complete' ? 'i-hugeicons-checkmark-circle-02' : 'i-hugeicons-circle'" aria-hidden="true"></span><span>{{ goal.text }}</span><span class="sr-only">{{ goal.status }}</span></li></ol></section>
@@ -315,6 +380,23 @@ onDestroy(() => game?.dispose())
 </html>
 
 <style>
+.progress-controls { position:absolute; z-index:3; right:18px; top:62px; display:flex; flex-wrap:wrap; gap:4px; padding:4px; background:#162d25e8; border:1px solid #ffffff20; border-radius:4px; }
+.progress-controls .map-button { color:#e9e5cf; }
+.progress-controls .map-button[aria-pressed="true"] { color:#192e25; }
+.progress-chat { position:absolute; z-index:3; right:22px; bottom:108px; width:min(340px,calc(100% - 44px)); background:#142b23ed; border:1px solid #a7b78335; border-radius:4px; padding:8px 12px; font-size:11px; color:#e1c381; }
+.progress-chat summary { cursor:pointer; font-weight:600; }
+.progress-chat p { margin:4px 0; overflow-wrap:anywhere; }
+.progress-chat [role="log"] { max-height:118px; overflow:auto; }
+.progression-dialog .progression-panel { width:min(760px,calc(100vw - 24px)); max-height:calc(100dvh - 36px); overflow:auto; }
+.progress-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+.progress-tabs button[aria-selected="true"] { color:var(--gold); border-color:var(--gold); background:#d2bd7920; }
+.progress-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; margin:12px 0; }
+.upgrade-card { border:1px solid #a7b78335; border-radius:5px; background:#294234; padding:10px; display:flex; flex-direction:column; gap:5px; overflow-wrap:anywhere; }
+.upgrade-card strong { font-size:13px; color:#e9e5cf; }
+.upgrade-card span { color:#e1c381; font-size:12px; }
+.upgrade-card p { margin:0!important; font-size:11px!important; }
+@media(max-width:760px) { .progress-controls { top:60px; right:10px; } .progress-chat { bottom:90px; right:12px; } }
+
 :root { color-scheme: dark; --ink:#e9e5cf; --muted:#a7b4a5; --panel:#1e332b; --line:#ffffff12; --gold:#e1c381; --surface:#172c26; font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif; background:var(--surface); color:var(--ink); }
 * { box-sizing:border-box; } body { margin:0; } button,a { -webkit-tap-highlight-color:transparent; } button { font:inherit; cursor:pointer; color:inherit; } button:focus-visible,a:focus-visible,canvas:focus-visible { outline:2px solid var(--gold); outline-offset:-3px; } button:disabled { opacity:.5; cursor:wait; } button { transition:background .15s,color .15s; } a { color:inherit; text-decoration:none; } .game-shell { height:100dvh; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:76px 58px minmax(0,1fr); } .masthead { background:#132820; border-bottom:1px solid var(--line); } .brand strong { font:600 25px/1.05 Georgia,"Times New Roman",serif; letter-spacing:-.6px; } .brand .roman { color:var(--gold); font-weight:400; padding-left:3px; } .brand small { display:block; font-size:9px; letter-spacing:3.2px; color:var(--gold); margin-top:7px; } .brand-mark { width:34px; height:34px; color:var(--gold); } .campaign { font-size:12px; } .campaign-name { color:var(--muted); } .day { border-left:1px solid #ffffff25; padding-left:20px; } .quiet-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; background:transparent; border:1px solid #ffffff1c; padding:9px 12px; border-radius:3px; font-size:12px; min-height:38px; white-space:nowrap; } .quiet-button:hover { background:#ffffff0c; } .quiet-button>span[aria-hidden="true"] { width:14px; height:14px; } .new-island { color:var(--gold); } .resource-strip { background:#21392e; border-bottom:1px solid #0003; padding:0 20px; gap:22px; font-size:12px; } .population,.army { white-space:nowrap; } .population>span,.army>span { width:20px; height:20px; color:var(--gold); } .population small,.army small { color:var(--muted); font-size:10px; } .stocks { min-width:0; flex:1; justify-content:space-around; overflow:auto; gap:14px; padding:8px 17px; border-left:1px solid var(--line); border-right:1px solid var(--line); } .stock { display:flex; flex-direction:column; align-items:center; min-width:30px; } .online-badge { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border:1px solid var(--gold); border-radius:999px; color:var(--gold); font-size:12px; letter-spacing:.14em; font-weight:600; } .online-badge > span:first-child { width:14px; height:14px; } .online-badge .room-code { font-variant-numeric:tabular-nums; } .online-badge .opponent { letter-spacing:0; font-weight:400; color:var(--ink); white-space:nowrap; }
 .match-over { position:absolute; z-index:5; left:50%; top:22%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:8px; padding:22px 34px; text-align:center; background:#142620f2; border:1px solid var(--gold); border-radius:14px; box-shadow:0 20px 60px #000a; } .match-over strong { font-size:30px; letter-spacing:.08em; color:var(--gold); } .match-over p { margin:0; color:var(--ink); max-width:30ch; } .match-over-icon { width:34px; height:34px; color:var(--gold); } .match-over a { text-decoration:none; margin-top:6px; }

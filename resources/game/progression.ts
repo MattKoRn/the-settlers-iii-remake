@@ -1,0 +1,238 @@
+import type { Context } from './engine/context'
+import type { Settler } from './engine/state'
+
+export interface Upgrade {
+  id: string
+  tab: 'Military' | 'Economy'
+  sub: string
+  name: string
+  description: string
+  cap: number | null
+}
+
+const classes = ['swordsman', 'pikeman', 'bowman'] as const
+const title = (s: string): string => s.replace(/(^|-)([a-z])/g, (_, space: string, ch: string) => (space ? ' ' : '') + ch.toUpperCase())
+const military: Upgrade[] = classes.flatMap(unit => {
+  const make = (key: string, name: string, description: string): Upgrade => ({ id: unit + ':' + key, tab: 'Military', sub: title(unit), name, description, cap: null })
+  return [
+    make('attack', 'Weapon mastery', 'Increases all outgoing damage.'),
+    make('defense', 'Armour mastery', 'Reduces all incoming damage.'),
+    ...classes.map(enemy => make('attack-' + enemy, 'Slayer: ' + title(enemy), 'Increases damage against ' + enemy + ' units.')),
+    ...classes.map(enemy => make('defense-' + enemy, 'Guard: ' + title(enemy), 'Reduces damage from ' + enemy + ' units.')),
+    make('home', 'Homeland defender', 'Increases damage on your own territory.'),
+    make('away', 'Expeditionary force', 'Increases damage outside your territory.'),
+  ]
+})
+const workshops: Record<string, string[]> = {
+  'Timber & stone': ['woodcutter', 'forester', 'stonecutter', 'sawmill'],
+  'Food & drink': ['fisher', 'grain-farm', 'waterworks', 'mill', 'bakery', 'pig-farm', 'slaughterhouse', 'winery'],
+  'Mining & fuel': ['coal-mine', 'iron-mine', 'gold-mine', 'charcoal-maker'],
+  'Metal & tools': ['iron-smelter', 'gold-smelter', 'toolsmith', 'weaponsmith'],
+}
+export const UPGRADES: readonly Upgrade[] = [...military, ...Object.entries(workshops).flatMap(([sub, ids]) => ids.map(id => ({
+  id: 'work:' + id, tab: 'Economy' as const, sub, name: title(id), description: 'Reduces work time by 1% per level (up to 50%). Travel and goods requirements are unchanged.', cap: 50,
+})))]
+export const DROP_SECONDS = 600
+export const PROFILE_KEY = 'settlers-iii:permanent-upgrades:v1'
+export type Levels = Record<string, string>
+export interface OfflineReport { seconds: number, drops: Levels }
+export interface ProgressView {
+  enabled: boolean
+  levels: Levels
+  offline: OfflineReport | null
+  chat: string[]
+  open: boolean
+  autoPlay: boolean
+  autoCamera: boolean
+  battle: boolean
+  error: string
+}
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, error: '' })
+
+/** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
+export function formatNumber(value: number | bigint | string | null | undefined): string {
+  if (value == null) return '—'
+  if (typeof value === 'number' && !Number.isFinite(value)) return String(value)
+  if (typeof value === 'number' && Math.abs(value) < 1000) return String(value)
+  let n: bigint
+  try { n = typeof value === 'number' ? BigInt(Math.trunc(value)) : BigInt(value) }
+  catch { return String(value) }
+  const negative = n < 0n
+  const digits = (negative ? -n : n).toString()
+  const group = Math.floor((digits.length - 1) / 3)
+  if (!group) return n.toString()
+  let suffix = ['', 'K', 'M', 'B', 'T'][group]
+  if (!suffix) {
+    let index = group - 5, letters = ''
+    // Start at aa after T, then ab ... zz, aaa ...; no collisions with K/M/B/T.
+    let length = 2, span = 26 ** length
+    while (index >= span) { index -= span; length++; span *= 26 }
+    for (let i = 0; i < length; i++) { letters = String.fromCharCode(97 + index % 26) + letters; index = Math.floor(index / 26) }
+    suffix = letters
+  }
+  const whole = digits.length - group * 3
+  const decimal = digits.slice(whole, whole + 2).replace(/0+$/, '')
+  return (negative ? '-' : '') + digits.slice(0, whole) + (decimal ? '.' + decimal : '') + suffix
+}
+
+export function duration(seconds: number): string {
+  const n = Math.max(0, Math.floor(seconds))
+  return Math.floor(n / 86400) + ' days, ' + Math.floor(n % 86400 / 3600) + ' hours, ' + Math.floor(n % 3600 / 60) + ' minutes, ' + n % 60 + ' seconds'
+}
+
+const level = (levels: Levels, id: string): bigint => BigInt(levels[id] ?? '0')
+function cleanLevels(raw: unknown, cap = true): Levels {
+  const result: Levels = {}
+  if (!raw || typeof raw !== 'object') return result
+  for (const item of UPGRADES) {
+    const value = (raw as Record<string, unknown>)[item.id]
+    if (typeof value !== 'string' || !/^\d+$/.test(value)) continue
+    const n = BigInt(value)
+    result[item.id] = (cap && item.cap !== null && n > BigInt(item.cap) ? BigInt(item.cap) : n).toString()
+  }
+  return result
+}
+interface Stored { levels: Levels, lastSeen: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean }
+type Device = Pick<Storage, 'getItem' | 'setItem'>
+
+/** A device-local profile, independent of settlement slots and rule identities. */
+export class Progression {
+  readonly view: ProgressView = { ...emptyProgress(), enabled: true }
+  private seen: number
+  private active = 0
+  constructor(private device: Device | null, now = Date.now(), private rng: () => number = Math.random) {
+    this.seen = now
+    try {
+      const raw = this.device?.getItem(PROFILE_KEY)
+      if (!raw) { this.save(now); return }
+      const p = JSON.parse(raw) as Partial<Stored>
+      this.view.levels = cleanLevels(p.levels)
+      this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
+      this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
+      if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
+      this.seen = typeof p.lastSeen === 'number' && Number.isSafeInteger(p.lastSeen) && p.lastSeen >= 0 ? Math.min(now, p.lastSeen) : now
+      this.resume(now)
+    }
+    catch { this.device = null; this.view.error = 'Permanent profile could not be read. Progress is temporary; the existing profile was left untouched.' }
+  }
+
+  snapshot(): ProgressView {
+    return { ...this.view, levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
+  }
+  save(now = Date.now()): void {
+    this.seen = Math.max(this.seen, now)
+    if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
+    try {
+      const { levels, offline, chat, autoPlay, autoCamera } = this.view
+      this.device.setItem(PROFILE_KEY, JSON.stringify({ levels, lastSeen: this.seen, pending: offline, chat, autoPlay, autoCamera } satisfies Stored))
+      this.view.error = ''
+    }
+    catch { this.view.error = 'Permanent profile could not be saved. Keep this window open and check device storage.' }
+  }
+  resume(now = Date.now()): void {
+    const seconds = Math.max(0, Math.floor((now - this.seen) / 1000))
+    if (seconds > 0) {
+      const drops = this.offlineDrops(seconds)
+      const pending = this.view.offline ?? { seconds: 0, drops: {} }
+      for (const [id, n] of Object.entries(drops)) pending.drops[id] = (level(pending.drops, id) + BigInt(n)).toString()
+      pending.seconds += seconds
+      this.view.offline = pending
+      this.view.open = false
+    }
+    this.save(now)
+  }
+  dismiss(): void { this.view.offline = null; this.save() }
+  activeTime(seconds: number): void { if (seconds > 0 && Number.isFinite(seconds)) this.active += seconds }
+
+  private eligible(): Upgrade[] { return UPGRADES.filter(u => u.cap === null || level(this.view.levels, u.id) < BigInt(u.cap)) }
+  private award(u: Upgrade, amount: bigint, drops: Levels): void {
+    const previous = level(this.view.levels, u.id)
+    const gained = u.cap === null ? amount : amount < BigInt(u.cap) - previous ? amount : BigInt(u.cap) - previous
+    if (gained <= 0n) return
+    this.view.levels[u.id] = (previous + gained).toString()
+    drops[u.id] = (level(drops, u.id) + gained).toString()
+  }
+  private roll(drops: Levels): void {
+    const choices = this.eligible()
+    const item = choices[Math.floor(this.rng() * choices.length)]
+    if (item) this.award(item, 1n, drops)
+  }
+  private announce(drops: Levels, source: string): void {
+    for (const u of UPGRADES) if (drops[u.id]) this.view.chat.push('[Upgrade drop · ' + source + '] ' + u.sub + ' / ' + u.name + ' +' + formatNumber(drops[u.id]) + ' → Lv ' + formatNumber(this.view.levels[u.id]))
+    this.view.chat = this.view.chat.slice(-100)
+  }
+  /** A kill is the only online drop trigger. Time since the last kill sets its probability. */
+  kill(): string | null {
+    const chance = -Math.expm1(-this.active / DROP_SECONDS)
+    this.active = 0
+    if (this.rng() >= chance) return null
+    const drops: Levels = {}
+    this.roll(drops); this.announce(drops, 'kill'); this.save()
+    return Object.keys(drops).length ? this.view.chat.at(-1) ?? null : null
+  }
+  /** For long absences, batch awards without replaying millions of ticks. No elapsed-time cap. */
+  offlineDrops(seconds: number): Levels {
+    if (!Number.isSafeInteger(seconds) || seconds < 0) return {}
+    const expected = seconds / DROP_SECONDS
+    const whole = Math.floor(expected)
+    let count = whole + (this.rng() < expected - whole ? 1 : 0)
+    const drops: Levels = {}
+    // Keep long offline claims proportional to the complete elapsed duration. For very large counts,
+    // distribute bulk shares first; random individual rolls preserve the remainder and capped redistribution.
+    while (count > 1000) {
+      const choices = this.eligible()
+      const share = Math.floor(count / choices.length)
+      if (share < 1) break
+      for (const u of choices) {
+        const before = level(drops, u.id)
+        this.award(u, BigInt(share), drops)
+        count -= Number(level(drops, u.id) - before)
+      }
+    }
+    for (let i = 0; i < count; i++) this.roll(drops)
+    this.announce(drops, 'offline')
+    return drops
+  }
+}
+
+/** Computer profiles are temporary and scaled by the player's average level, with per-stat seeded variance. */
+export function computerLevels(levels: Levels, seed: number, player: number): Levels {
+  const average = UPGRADES.reduce((sum, u) => sum + level(levels, u.id), 0n) / BigInt(UPGRADES.length)
+  let state = (seed ^ Math.imul(player, 0x9e3779b9)) >>> 0
+  const result: Levels = {}
+  for (const u of UPGRADES) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    const percent = BigInt(65 + state % 71)
+    const n = (average * percent + BigInt(state % 100)) / 100n
+    result[u.id] = (u.cap !== null && n > BigInt(u.cap) ? BigInt(u.cap) : n).toString()
+  }
+  return result
+}
+
+interface Modifiers { levels: (player: number) => Levels; kill: (player: number, victim: number) => void }
+const modifiers = new WeakMap<Context, Modifiers>()
+export function installModifiers(ctx: Context, value: Modifiers): void { modifiers.set(ctx, value) }
+const EMPTY: Levels = {}
+// Convert only enough significant digits to compute a bounded engine multiplier; stored levels stay exact.
+function bonus(levels: Levels, key: string): number {
+  const digits = (levels[key] ?? '0').replace(/^0+/, '') || '0'
+  if (digits.length < 15) return Math.log1p(Number(digits) * 0.12)
+  return Math.log(Number(digits.slice(0, 15)) * 0.12) + (digits.length - 15) * Math.LN10
+}
+export function combatDamage(ctx: Context, attacker: Settler, target: Settler, base: number, home: boolean): number {
+  const mod = modifiers.get(ctx)
+  if (!mod) return base
+  const a = mod.levels(attacker.owner) ?? EMPTY, d = mod.levels(target.owner) ?? EMPTY
+  const attack = attacker.profession + ':', defense = target.profession + ':'
+  const log = bonus(a, attack + 'attack') + bonus(a, attack + 'attack-' + target.profession) + bonus(a, attack + (home ? 'home' : 'away')) - bonus(d, defense + 'defense') - bonus(d, defense + 'defense-' + attacker.profession)
+  return Math.max(1, Math.min(1_000_000, Math.round(base * Math.exp(log))))
+}
+export function workTicks(ctx: Context, owner: number, building: string, ticks: number): number {
+  const mod = modifiers.get(ctx)
+  if (!mod) return ticks
+  const n = Math.min(50, Number(mod.levels(owner)['work:' + building] ?? 0))
+  return Math.max(1, Math.ceil(ticks * (100 - n) / 100))
+}
+export function recordUpgradeKill(ctx: Context, killer: number, victim: number): void {
+  if (killer !== victim) modifiers.get(ctx)?.kill(killer, victim)
+}

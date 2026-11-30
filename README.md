@@ -40,6 +40,49 @@ the same commands as the player. Capture every enemy castle and tower to win;
 losing your last military building ends the match. The displayed seed and mission
 outcome survive save/reload. Leave the seed empty for a random map.
 
+## Permanent progression mod (single player)
+
+On Windows, download and double-click [Setup-Mod.bat](Setup-Mod.bat).
+It installs Git and Bun if needed through Windows Package Manager, clones or
+fast-forwards this fork's main branch under `%LOCALAPPDATA%\SettlersIII-Mod`,
+imports assets locally, builds the views, and creates a **Settlers III Mod**
+desktop shortcut. The shortcut starts the local views server on port 3450 and
+opens the generated local-game page in your browser. Internet access is needed
+for initial installation; original assets are not redistributed. Keep the same
+browser profile and local URL to preserve progression. The setup is not a native
+Windows executable and the local game page is generated only in the local
+checkout; the ordinary authenticated /play and online match routes are unchanged.
+
+In a single-player settlement:
+
+- **U** opens or closes the Upgrades menu, preserving the prior game speed.
+- **A** toggles economy and army autoplay. **C** toggles the friendly camera.
+- Skirmishes are always played in the live simulation, with army AI and a smooth
+  camera following friendly units, even when economy autoplay is off.
+- 50 permanent upgrades span Military (three unit classes) and Economy (four
+  production groups). Military levels are decimal big integers with no level
+  cap; the engine clamps damage to its existing safe projectile range. Production
+  upgrades cap at 50 levels and halve work duration at most.
+- Kills roll for a drop based on elapsed active wall-clock time since the last
+  kill. With frequent kills the expected rate is approximately one per ten
+  minutes; in quiet settlements drops are rarer. Offline time is credited at
+  one expected level per ten minutes, using the complete elapsed duration and
+  an explicitly dismissible report. Offline progress awards upgrade levels,
+  not simulated resources, battles, or goods.
+- The local upgrade profile is separate from world checkpoints. It survives
+  new settlements and logs each online drop and grouped offline awards in the
+  in-game upgrade chat. Computer players receive temporary seeded profiles
+  around the player's mean upgrade level when a world is adopted.
+
+These are intentionally non-fidelity mod mechanics. They do not affect online
+matches, guest demos, or ordinary engine sessions that have no mod context.
+The independent profile uses browser storage and is not account-synced or
+safe for concurrent progression in multiple tabs. Replays do not embed the
+external upgrade profile; modded combat and production are not guaranteed to
+replay identically. The simulation's internal numerical limits remain; large
+number suffixes are a presentation feature, not an arbitrary-precision world
+simulation.
+
 ## The settlement
 
 - Sites are levelled by diggers and built by builders from materials carriers

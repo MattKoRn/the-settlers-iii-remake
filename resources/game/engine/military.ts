@@ -1,4 +1,5 @@
 import type { Context } from './context'
+import { combatDamage, recordUpgradeKill } from '../progression'
 import type { SoldierRule } from './rules'
 import type { Building, Job, Projectile, Settler } from './state'
 import { changed, doorOf, emit, ledger, markFootprint, nextId, occupy, offsetTile, passable, pointAt, record, ruleOf, tileOf, vacate } from './context'
@@ -232,14 +233,15 @@ function strike(ctx: Context, attacker: Settler, target: Settler, from: number):
   // Festering Fear halves the blows of an enemy fighting on the caster's land.
   const fear = attacker.effects?.find(e => e.kind === 'fear' && e.until > ctx.state.tick && ctx.state.map.owner[from] === e.caster)
   const percent = fear ? ctx.rules.religion?.interventions?.find(i => i.id === 'festering-fear')?.percent ?? 100 : 100
-  const damage = Math.max(1, Math.round(rule.strength[attacker.soldier!.rank - 1]! * strength(ctx, attacker.owner, tileOf(ctx, attacker)) * percent / 100000))
+  const base = Math.max(1, Math.round(rule.strength[attacker.soldier!.rank - 1]! * strength(ctx, attacker.owner, tileOf(ctx, attacker)) * percent / 100000))
+  const damage = combatDamage(ctx, attacker, target, base, ctx.state.map.owner[from] === attacker.owner)
   attacker.soldier!.cooldown = rule.attackTicks
-  if (!rule.ranged) { hurt(ctx, target, damage); return }
+  if (!rule.ranged) { hurt(ctx, target, damage, attacker.owner); return }
   const projectile: Projectile = { id: nextId(ctx), owner: attacker.owner, from, to: tileOf(ctx, target), target: target.id, damage, fired: ctx.state.tick, arrives: ctx.state.tick + 4 + distance(pointAt(ctx, from), target) * 2 }
   ;(ctx.state.projectiles ??= []).push(projectile)
 }
 
-function hurt(ctx: Context, target: Settler, damage: number): void {
+function hurt(ctx: Context, target: Settler, damage: number, killer: number): void {
   const life = target.soldier ?? target.thief
   if (!life || !ctx.state.settlers.has(target.id)) return
   life.health = Math.max(0, life.health - damage)
@@ -250,6 +252,7 @@ function hurt(ctx: Context, target: Settler, damage: number): void {
   if (target.holding) vacate(ctx, target, tileOf(ctx, target))
   ctx.state.settlers.delete(target.id)
   ledger(ctx, target.owner).deaths++
+  recordUpgradeKill(ctx, killer, target.owner)
   emit(ctx, { player: target.owner, type: 'death', text: `A ${target.profession} fell`, tile: tileOf(ctx, target) })
 }
 
@@ -260,7 +263,7 @@ function fly(ctx: Context): void {
   ctx.state.projectiles = list.filter(p => p.arrives > ctx.state.tick)
   for (const p of list.filter(p => p.arrives <= ctx.state.tick)) {
     const target = ctx.state.settlers.get(p.target)
-    if (target && !target.inside && distance(target, pointAt(ctx, p.to)) <= 1) hurt(ctx, target, p.damage)
+    if (target && !target.inside && distance(target, pointAt(ctx, p.to)) <= 1) hurt(ctx, target, p.damage, p.owner)
   }
 }
 

@@ -199,3 +199,6 @@ docs/erd.md
 # Original game downloads and format conversion outputs are local data.
 /storage/reference/
 /public/assets/settlers-original/
+
+# Generated only by the local mod installer (not deployed).
+/resources/views/local-game.stx

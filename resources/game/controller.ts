@@ -21,6 +21,9 @@ import { createTroops } from './troops'
 import { RIVAL_MISSION } from './skirmish'
 import { validateMapSeed } from './setup'
 import { prepareDemolition } from './demolition'
+import { militaryOrders } from './engine/ai'
+import { computerLevels, emptyProgress, formatNumber, installModifiers, Progression } from './progression'
+import type { Levels } from './progression'
 
 const rules = ROMAN_ENGINEERING
 export const PLAYER = 1
@@ -88,14 +91,14 @@ function catalogOf(session: Session) {
 
 export const DEFAULT_MINIMAP: MinimapOptions = { territory: 'players', settlers: 'all', buildings: true }
 
-export function snapshot(session: Session | null, selected: number | null, message: string, speed: number, tool: string | null = null, sound = false, ready = false, marked = 0, me = PLAYER) {
+function baseSnapshot(session: Session | null, selected: number | null, message: string, speed: number, tool: string | null = null, sound = false, ready = false, marked = 0, me = PLAYER) {
   if (!session) return { match: null as MatchStatus | null, catalog, rulesVersion: rules.version, canReassignCrew: rules.constructionReassignment === 'surplus-idle', production: [] as { key: string, stock: number, produced: number, consumed: number }[], distribution: [] as { good: string, types: { type: string, name: string, weight: number }[] }[], crafts: [] as { key: string, urgent: number, weight: number, weapon: boolean }[], transport: [] as { key: string, rank: number, stored: boolean }[], limits: { builders: 0, diggers: 0 }, minimap: DEFAULT_MINIMAP, marked, army: army(null, me), carried: 0, needs: [] as string[], objectives: [] as { id: string, text: string, status: string }[], outcome: 'playing', map: 'Generated landscape', seed: null as number | null, ready: false, bootError: false, message, speed, tool, sound, time: '0:00', population: 0, professions: [] as { name: string, count: number }[], goods: [] as { key: string, amount: number, stored: boolean }[], buildings: 0, carrierRatio: 0, selected: null as null | ReturnType<typeof inspect>, events: [] as { text: string, at: Point | null }[], prototypeKept: false }
   const view = session.view(me), player = session.state.players[me - 1]!
   const seconds = Math.floor(session.state.tick / session.rules.tickRate)
   return {
     ready, bootError: false, message, speed, tool, sound, marked, minimap: DEFAULT_MINIMAP, catalog: catalogOf(session),
     rulesVersion: session.rules.version, canReassignCrew: session.rules.constructionReassignment === 'surplus-idle',
-    time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    time: `${formatNumber(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`,
     population: view.population,
     professions: Object.entries(view.professions).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })),
     goods: session.rules.goods.map(key => ({ key, amount: view.goods[key] ?? 0, stored: player.settings.stored.includes(key) })),
@@ -114,6 +117,10 @@ export function snapshot(session: Session | null, selected: number | null, messa
     army: army(session, me),
     ...controls(session, me),
   }
+}
+
+export function snapshot(...args: Parameters<typeof baseSnapshot>) {
+  return { ...baseSnapshot(...args), progress: emptyProgress() }
 }
 
 /** The Goods and Settlers menus' settings: urgent orders and priorities for smiths, transport order, and occupation limits. */
@@ -276,6 +283,12 @@ export interface MountOptions {
 
 export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) => void, reduceMotion: () => boolean, overview?: HTMLCanvasElement, options: MountOptions = {}) {
   const link = options.match, me = link?.player ?? PLAYER
+  const device = (): Storage | null => { try { return window.localStorage } catch { return null } }
+  const progress = !link && !options.guest ? new Progression(device()) : null
+  const modal = (): boolean => !!(progress?.view.open || progress?.view.offline)
+  let progressHeartbeat = 0, profileHidden = false
+  let ownAI: EconomicAI | null = null
+  let rivals = new Map<number, Levels>()
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
   let speed = 1, message = 'Preparing original graphics and your settlement...', disposed = false, sound = false, soundPending = false
   let platform: BrowserPlatform | null = null, assetsReady = false, ready = false, bootError = false, elapsed = 0, sinceUpdate = 0, sinceSave = 0, accumulator = 0, seq = 0
@@ -301,8 +314,9 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       const label = `Settlement map. Tile ${cursor.x}, ${cursor.y}. ${mapInstruction()}`
       if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
     }
-    const value = snapshot(session, selected, message, speed, tool, sound, ready && assetsReady, troops.selected().length, me)
+    const value = snapshot(session, selected, message, modal() ? 0 : speed, tool, sound, ready && assetsReady, troops.selected().length, me)
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
+    if (progress) value.progress = progress.snapshot()
     if (link && session) value.match = { turn: lastTurn, verified, resyncs, buildings: session.state.buildings.size, connected: online }
     update(value)
   }
@@ -368,6 +382,20 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
     computers = next.state.players.filter(p => p.controller === 'computer').map(p => ({ ai: economicAI(p.id, { military: RIVAL_MILITARY }), sequence: { next: nextSeq(p.id) } }))
+    if (progress) {
+      progress.view.battle = next.state.players.some(p => p.id !== me && p.controller === 'computer')
+      ownAI = economicAI(me, { military: RIVAL_MILITARY })
+      const seed = generatedSeed(next) ?? next.state.tick
+      rivals = new Map(next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => [p.id, computerLevels(progress.view.levels, seed, p.id)]))
+      installModifiers(next.context, {
+        levels: player => player === me ? progress.view.levels : rivals.get(player) ?? {},
+        kill: (player, victim) => {
+          if (player !== me || victim === me) return
+          const notice = progress.kill()
+          if (notice) message = notice
+        },
+      })
+    }
     renderer.invalidate(); center(); cursor = castle()
   }
   const finishBoot = (): void => {
@@ -378,6 +406,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
 
   const send = (type: string, fields: Record<string, unknown>): string | null => {
     if (!session) return 'The settlement is not ready.'
+    if (modal()) return 'Close the progression dialog before issuing orders.'
     if (link) {
       // Online, the server orders and validates every command. The order runs on the next turn, on every copy at once,
       // so nothing advances here; a refusal comes back with the turn and replaces this optimistic answer.
@@ -394,6 +423,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   }
   let checkpoints: Checkpoints | null = null
   const persist = async (): Promise<void> => {
+    if (progress && !profileHidden) progress.save()
     if (!checkpoints || !ready || !session) return
     const result = await checkpoints.save(JSON.stringify(save(session)))
     if (disposed) return
@@ -663,7 +693,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     renderer.camera.x = x - (x - renderer.camera.x) * ratio; renderer.camera.y = y - (y - renderer.camera.y) * ratio
   }, { passive: false })
   on('keydown', event => {
-    if (!session) return
+    if (!session || modal()) return
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) event.preventDefault()
     const map = session.state.map
     cursor ??= castle() ?? { x: 0, y: 0 }
@@ -692,18 +722,70 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     if (event.key.toLowerCase() === 's') void persist()
     emit()
   })
+  const toggleUpgrades = (): void => {
+    if (!progress || !ready || progress.view.offline) return
+    progress.view.open = !progress.view.open
+    emit()
+    if (!progress.view.open) canvas.focus()
+  }
+  const dismissOffline = (): void => {
+    if (!progress?.view.offline) return
+    progress.dismiss(); emit(); canvas.focus()
+  }
+  const toggleAutoPlay = (): void => {
+    if (!progress || !ready || modal()) return
+    progress.view.autoPlay = !progress.view.autoPlay; progress.save()
+    report(progress.view.autoPlay ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay off. In skirmishes the army remains AI-controlled.')
+  }
+  const toggleAutoCamera = (): void => {
+    if (!progress || !ready || modal() || progress.view.battle) return
+    progress.view.autoCamera = !progress.view.autoCamera; progress.save(); emit()
+  }
+  if (progress) {
+    document.addEventListener('keydown', event => {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
+      const key = event.key.toLowerCase()
+      if (!['u', 'a', 'c'].includes(key)) return
+      event.preventDefault(); event.stopPropagation()
+      if (key === 'u') toggleUpgrades()
+      if (key === 'a') toggleAutoPlay()
+      if (key === 'c') toggleAutoCamera()
+    }, { signal: lifetime.signal, capture: true })
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { if (!profileHidden) progress.save(); profileHidden = true }
+      else if (profileHidden) { profileHidden = false; progress.resume(); accumulator = 0; emit() }
+    }, { signal: lifetime.signal })
+    window.addEventListener('pagehide', () => { if (!profileHidden) progress.save() }, { signal: lifetime.signal })
+  }
   const resize = new ResizeObserver(() => { renderer.resize() }); resize.observe(canvas)
   const clock = useAnimationFrame(delta => {
-    if (speed > 0) elapsed += delta / 1000
-    if (session && ready && assetsReady && speed > 0) {
+    if (progress && !profileHidden) {
+      progressHeartbeat += delta
+      if (progressHeartbeat >= 10000) { progressHeartbeat = 0; progress.save() }
+    }
+    if (speed > 0 && !modal() && !profileHidden) elapsed += delta / 1000
+    if (session && ready && assetsReady && speed > 0 && !modal() && !profileHidden) {
+      progress?.activeTime(Math.min(delta, 1000) / 1000)
       // Fixed simulation ticks make the economy independent of the display refresh rate.
       sinceUpdate += delta; sinceSave += delta
-      accumulator = Math.min(accumulator + delta / 1000 * speed * rules.tickRate, rules.tickRate * 2)
+      accumulator = Math.min(accumulator + delta / 1000 * speed * session.rules.tickRate, session.rules.tickRate * 2)
       const ticks = Math.floor(accumulator)
       if (link) { runMatch(ticks); accumulator = turns.length || running ? accumulator - ticks : 0 }
       else if (ticks > 0) {
-        if (!computers.length) session.advance(ticks)
-        else for (let i = 0; i < ticks; i++) { for (const c of computers) stepAI(session, c.ai, c.sequence); session.advance(1) }
+        if (!computers.length && !progress?.view.autoPlay) session.advance(ticks)
+        else for (let i = 0; i < ticks; i++) {
+          for (const c of computers) stepAI(session, c.ai, c.sequence)
+          if (progress?.view.autoPlay && ownAI) {
+            const sequence = { next: seq }
+            stepAI(session, ownAI, sequence); seq = sequence.next
+          }
+          else if (progress?.view.battle && session.state.tick % 80 === 0) {
+            for (const order of militaryOrders({ ...observe(session, me), interval: 80 }, RIVAL_MILITARY))
+              session.enqueue({ ...order, tick: session.state.tick, player: me, seq: seq++ })
+          }
+          session.advance(1)
+        }
         accumulator -= ticks
       }
       if (sinceUpdate >= 250) { sinceUpdate = 0; emit() }
@@ -712,12 +794,26 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (sinceSave >= 30000) { sinceSave = 0; void persist() }
     }
     if (session) {
+      if (progress && (progress.view.autoCamera || progress.view.battle) && !modal() && !profileHidden && !pointer) {
+        // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
+        const own = [...session.state.settlers.values()].filter(s => s.owner === me && !s.inside)
+        const soldiers = own.filter(s => s.soldier)
+        const focus = soldiers.find(s => s.soldier!.attack > 0) ?? soldiers.find(s => s.soldier!.order >= 0) ?? soldiers[0] ?? own[0] ?? castle()
+        if (focus) {
+          const { x, y } = renderer.camera
+          renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
+          const blend = 1 - Math.exp(-Math.min(delta, 100) / 450)
+          renderer.camera.x = x + (renderer.camera.x - x) * blend
+          renderer.camera.y = y + (renderer.camera.y - y) * blend
+        }
+      }
       const placement = tool && cursor && session.context.building.has(tool) ? session.placement(me, tool, cursor.x, cursor.y) : null
       renderer.draw(session, { player: me, cursor, tool, selected, time: elapsed, reduceMotion: reduceMotion(), placement, marked: new Set(troops.selected()), band })
     }
   })
   emit()
   return {
+    toggleUpgrades, dismissOffline, toggleAutoPlay, toggleAutoCamera,
     choose(kind: string | null) {
       if (!ready || !session) return
       tool = kind
@@ -751,7 +847,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       catch { if (!disposed) report('Your browser could not enable audio. You can continue playing.') }
       finally { soundPending = false }
     },
-    speed(value: number) { if (link) { report('An online match runs at one speed for both players.'); return } speed = value; emit() },
+    speed(value: number) { if (modal()) return; if (link) { report('An online match runs at one speed for both players.'); return } speed = value; emit() },
     /** Switches the overview's territory, settler or building display (manual: The Overview Map). */
     overview(change: Partial<MinimapOptions>) { minimap = { ...minimap, ...change }; drawOverview(); emit() },
     /** Centres the playing area on a tile, as clicking an alert does. */
@@ -857,6 +953,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     },
     dispose() {
       if (disposed) return
+      if (progress && !profileHidden) progress.save()
       // A last checkpoint is written before storage is released; the session itself stops now.
       const final = checkpoints && session && ready ? checkpoints.save(JSON.stringify(save(session))) : Promise.resolve()
       disposed = true; link?.close(); clock.stop(); resize.disconnect(); session?.dispose(); renderer.dispose()

@@ -1,4 +1,5 @@
 import type { Context } from './context'
+import { workTicks } from '../progression'
 import type { Goods, Workflow } from './rules'
 import type { Building, Settler, Stack } from './state'
 import { changed, doorOf, emit, footprint, objectAt, passable, pointAt, record, room, ruleOf, terrainAt } from './context'
@@ -89,7 +90,7 @@ function sowable(ctx: Context, tile: number, w: Extract<Workflow, { kind: 'culti
 /** Starts one trip outside the building, claiming the target so two workers never share it. */
 function trip(ctx: Context, b: Building, s: Settler, tile: number, adjacent: boolean, work: number, effect: string, args: Record<string, number | string>): void {
   ctx.state.claims.set(tile, s.id)
-  start(ctx, s, 'work', b.id, [{ op: 'leave' }, { op: 'go', tile, adjacent }, { op: 'work', ticks: work }, { op: 'do', effect, args: { tile, building: b.id, ...args } }, { op: 'go', tile: doorOf(ctx, b) }, { op: 'do', effect: 'store', args: { building: b.id } }, { op: 'enter', building: b.id }])
+  start(ctx, s, 'work', b.id, [{ op: 'leave' }, { op: 'go', tile, adjacent }, { op: 'work', ticks: workTicks(ctx, b.owner, b.type, work) }, { op: 'do', effect, args: { tile, building: b.id, ...args } }, { op: 'go', tile: doorOf(ctx, b) }, { op: 'do', effect: 'store', args: { building: b.id } }, { op: 'enter', building: b.id }])
 }
 
 function outdoor(ctx: Context, b: Building, s: Settler, w: Workflow): string | null {
@@ -113,7 +114,7 @@ function outdoor(ctx: Context, b: Building, s: Settler, w: Workflow): string | n
     // Choose among the nearest free tiles so plantings spread out rather than filling one line.
     while (candidates.length) {
       const pick = candidates.splice(randomInt(ctx.state.random, candidates.length), 1)[0]!
-      if (routed || reachable(ctx, s, door, pick, false)) { ctx.state.claims.set(pick, s.id); start(ctx, s, 'work', b.id, [{ op: 'leave' }, { op: 'go', tile: pick }, { op: 'work', ticks: w.work }, { op: 'do', effect: 'plant', args: { tile: pick, object } }, { op: 'go', tile: door }, { op: 'enter', building: b.id }]); return null }
+      if (routed || reachable(ctx, s, door, pick, false)) { ctx.state.claims.set(pick, s.id); start(ctx, s, 'work', b.id, [{ op: 'leave' }, { op: 'go', tile: pick }, { op: 'work', ticks: workTicks(ctx, b.owner, b.type, w.work) }, { op: 'do', effect: 'plant', args: { tile: pick, object } }, { op: 'go', tile: door }, { op: 'enter', building: b.id }]); return null }
     }
     return 'no-space'
   }
@@ -143,7 +144,7 @@ function indoor(ctx: Context, b: Building, w: Workflow): string | null {
       b.cycleGoods = goods
       for (const [g, n] of Object.entries(goods)) output(ctx, b, g).reservedIn += n
     }
-    if (++b.cycle < w.work) return null
+    if (++b.cycle < workTicks(ctx, b.owner, b.type, w.work)) return null
     for (const [g, n] of Object.entries(b.cycleGoods)) output(ctx, b, g).reservedIn -= n
     produce(ctx, b, b.cycleGoods)
     b.cycle = 0; b.cycleGoods = {}
@@ -169,7 +170,7 @@ function indoor(ctx: Context, b: Building, w: Workflow): string | null {
       b.cycleGoods = { [w.output]: 1 }
       output(ctx, b, w.output).reservedIn++
     }
-    if (++b.cycle < w.work) return null
+    if (++b.cycle < workTicks(ctx, b.owner, b.type, w.work)) return null
     output(ctx, b, w.output).reservedIn--
     produce(ctx, b, b.cycleGoods)
     b.cycle = 0; b.cycleGoods = {}

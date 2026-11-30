@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'bun:test'
+import type { Context } from '../../resources/game/engine/context'
+import type { Settler } from '../../resources/game/engine/state'
+import { combatDamage, computerLevels, duration, formatNumber, installModifiers, PROFILE_KEY, Progression, recordUpgradeKill, UPGRADES, workTicks } from '../../resources/game/progression'
+
+function device() {
+  const data = new Map<string, string>()
+  return { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } }
+}
+const total = (levels: Record<string, string>): bigint => Object.values(levels).reduce((sum, n) => sum + BigInt(n), 0n)
+
+describe('permanent progression', () => {
+  test('50 unique upgrades, only production time is capped', () => {
+    expect(UPGRADES.length).toBe(50)
+    expect(new Set(UPGRADES.map(u => u.id)).size).toBe(50)
+    expect(UPGRADES.filter(u => u.cap === null).length).toBe(30)
+    expect(UPGRADES.filter(u => u.cap === 50).length).toBe(20)
+  })
+  test('one expected drop per 600 seconds, including long offline absences', () => {
+    const p = new Progression(device(), 0, () => 0)
+    expect(total(p.offlineDrops(600))).toBe(1n)
+    const seconds = 365 * 24 * 3600 * 10
+    expect(total(p.offlineDrops(seconds))).toBe(BigInt(seconds / 600))
+    for (const u of UPGRADES.filter(u => u.cap !== null)) expect(BigInt(p.view.levels[u.id] ?? '0') <= BigInt(u.cap!)).toBe(true)
+  })
+  test('offline report survives reload and cannot award the same time twice', () => {
+    const store = device()
+    new Progression(store, 1000, () => 0)
+    const p = new Progression(store, 601000, () => 0)
+    expect(p.view.offline?.seconds).toBe(600)
+    expect(total(p.view.levels)).toBe(1n)
+    const reloaded = new Progression(store, 601000, () => 0)
+    expect(reloaded.view.offline?.seconds).toBe(600)
+    expect(total(reloaded.view.levels)).toBe(1n)
+    reloaded.dismiss()
+    expect(JSON.parse(store.getItem(PROFILE_KEY)!).pending).toBeNull()
+  })
+  test('kill rolls use active time and report in the chat', () => {
+    const p = new Progression(device(), 0, () => 0)
+    expect(p.kill()).toBeNull()
+    p.activeTime(600)
+    expect(p.kill()).toContain('Upgrade drop')
+    expect(total(p.view.levels)).toBe(1n)
+    expect(p.kill()).toBeNull()
+  })
+  test('unbounded levels are preserved as decimal strings', () => {
+    const store = device()
+    const id = UPGRADES[0]!.id
+    store.setItem(PROFILE_KEY, JSON.stringify({ levels: { [id]: '1' + '0'.repeat(300), 'work:woodcutter': '999999' }, lastSeen: 1000 }))
+    const p = new Progression(store, 1000, () => 0)
+    expect(p.view.levels[id]).toBe('1' + '0'.repeat(300))
+    expect(p.view.levels['work:woodcutter']).toBe('50')
+  })
+  test('temporary AI profiles are reproducible, variable, and do not modify the permanent profile', () => {
+    const levels = Object.fromEntries(UPGRADES.map(u => [u.id, '100']))
+    const first = computerLevels(levels, 2, 2)
+    expect(first).toEqual(computerLevels(levels, 2, 2))
+    expect(first).not.toEqual(computerLevels(levels, 2, 3))
+    expect(levels['work:woodcutter']).toBe('100')
+    expect(first['work:woodcutter']).toBe('50')
+  })
+  test('work and combat modifiers are scoped to the installed session', () => {
+    const ctx = {} as Context, other = {} as Context
+    const attacker = { owner: 1, profession: 'swordsman' } as Settler
+    const target = { owner: 2, profession: 'pikeman' } as Settler
+    const kills: number[] = []
+    installModifiers(ctx, { levels: player => player === 1 ? { 'swordsman:attack': '100', 'work:woodcutter': '50' } : {}, kill: player => kills.push(player) })
+    expect(combatDamage(ctx, attacker, target, 10, true)).toBeGreaterThan(10)
+    expect(combatDamage(other, attacker, target, 10, true)).toBe(10)
+    expect(workTicks(ctx, 1, 'woodcutter', 100)).toBe(50)
+    expect(workTicks(other, 1, 'woodcutter', 100)).toBe(100)
+    recordUpgradeKill(ctx, 1, 1); recordUpgradeKill(ctx, 1, 2)
+    expect(kills).toEqual([1])
+  })
+  test('suffixes extend beyond the usual names and elapsed time includes all four units', () => {
+    expect(formatNumber(999)).toBe('999')
+    expect(formatNumber(1234567)).toBe('1.23M')
+    expect(formatNumber(10n ** 15n)).toBe('1aa')
+    expect(formatNumber(10n ** 3000n)).not.toContain('Infinity')
+    expect(duration(90061)).toBe('1 days, 1 hours, 1 minutes, 1 seconds')
+  })
+})
