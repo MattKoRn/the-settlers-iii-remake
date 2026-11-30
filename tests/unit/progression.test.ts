@@ -242,3 +242,11 @@ test('offline progress recovers from invalid initial timestamp', () => {
   p.resume(saved.lastSeen + 600000)
   expect(total(p.view.levels)).toBe(1n)
 })
+
+
+test('restoring an old offline report drops zero-count rewards', () => {
+  const store = device()
+  store.setItem(PROFILE_KEY, JSON.stringify({ lastSeen: 1000, levels: {}, pending: { seconds: 60, drops: { 'swordsman:attack': '000', 'bowman:attack': '2' } } }))
+  const p = new Progression(store, 1000, () => 0)
+  expect(p.view.offline?.drops).toEqual({ 'bowman:attack': '2' })
+})

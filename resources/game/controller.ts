@@ -342,6 +342,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     value.newGameRequired = ready && assetsReady && !session && goldFactions.length > 0 && !link && !options.guest
     value.bootError = bootError; value.prototypeKept = prototypeKept; value.minimap = minimap
     if (progress) {
+      // Manual orders can finish a mission even while paused.
+      if (session?.state.mission?.outcome[me] === 'won') progress.view.battle = false
       value.progress = progress.snapshot()
       value.progress.manualOverride = !!session && progress.view.autoPlay && session.state.tick < manualUntilTick
       value.progress.autoAdvice = progress.view.autoPlay && !value.progress.manualOverride ? (session?.state.mission?.outcome[me] === 'won' ? 'Victory — automation complete' : session?.state.mission?.outcome[me] === 'lost' ? 'Defeat — automation stopped' : ownAI?.diagnosis[0]?.detail ?? 'Developing settlement') : ''
@@ -832,9 +834,6 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         } while (completed < ticks && performance.now() < deadline)
         accumulator -= completed
       }
-      // A won conquest no longer has a combat reward gate. Defeat does not
-      // grant this benefit; restarting still retains previously banked time.
-      if (progress?.view.battle && session.state.mission?.outcome[me] === 'won') progress.view.battle = false
       if (sinceUpdate >= 250) { sinceUpdate = 0; emit() }
       sinceMinimap += delta
       if (sinceMinimap >= (session.state.map.width * session.state.map.height > 65536 ? 1000 : 500)) { sinceMinimap = 0; drawOverview() }

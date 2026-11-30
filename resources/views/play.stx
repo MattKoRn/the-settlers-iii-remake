@@ -220,7 +220,7 @@ onDestroy(() => game?.dispose())
           <button type="button" class="map-button" :disabled="!view().ready" @click="game?.toggleUpgrades()" title="Permanent upgrades (U)">Upgrades (U)</button>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoPlay" @click="game?.toggleAutoPlay()" title="Toggle economy and army autoplay (A)">Auto (A): {{ view().progress.autoPlay ? 'On' : 'Off' }}</button>
           <span :if="view().progress.manualOverride" class="guide-note" role="status">Manual override</span>
-          <span :if="view().progress.autoAdvice" class="guide-note" :title="view().progress.autoAdvice">AI: {{ view().progress.autoAdvice }}</span>
+          <span :if="view().progress.autoAdvice" class="guide-note ai-advice" :title="view().progress.autoAdvice">AI: {{ view().progress.autoAdvice }}</span>
           <span :if="view().progress.banked > 0" class="guide-note" title="Earned permanent upgrade rewards">{{ formatNumber(view().progress.banked) }} ready</span>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoCamera" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.autoCamera ? 'On' : 'Off' }}</button>
           <span :if="view().progress.cameraSubject" class="guide-note">Following: {{ view().progress.cameraSubject }}</span>
@@ -470,6 +470,7 @@ onDestroy(() => game?.dispose())
 <style>
 .progress-controls { position:absolute; z-index:3; right:18px; top:62px; display:flex; flex-wrap:wrap; gap:4px; padding:4px; background:#162d25e8; border:1px solid #ffffff20; border-radius:4px; }
 .progress-controls .map-button { color:#e9e5cf; }
+.progress-controls .ai-advice { max-width:min(220px,40vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; align-self:center; }
 .progress-controls .map-button[aria-pressed="true"] { color:#192e25; }
 .progress-chat { position:absolute; z-index:3; right:22px; bottom:108px; width:min(340px,calc(100% - 44px)); background:#142b23ed; border:1px solid #a7b78335; border-radius:4px; padding:8px 12px; font-size:11px; color:#e1c381; }
 .progress-chat summary { cursor:pointer; font-weight:600; }

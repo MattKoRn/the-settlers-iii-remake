@@ -94,6 +94,9 @@ function cleanLevels(raw: unknown, cap = true): Levels {
     const value = (raw as Record<string, unknown>)[item.id]
     if (typeof value !== 'string' || !/^\d+$/.test(value)) continue
     const digits = value.replace(/^0+/, '') || '0'
+    // Old or manually edited reports may contain zero-count entries; these
+    // are not rewards and should not produce misleading "+0 levels" cards.
+    if (!cap && digits === '0') continue
     result[item.id] = cap && item.cap !== null && (digits.length > String(item.cap).length || Number(digits) > item.cap) ? String(item.cap) : digits
   }
   return result
