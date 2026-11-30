@@ -1,32 +1,47 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
+$log = Join-Path $env:LOCALAPPDATA 'SettlersIII-Mod-setup.log'
 
-function Refresh-Path {
-  $env:Path = "$env:USERPROFILE\.bun\bin;$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:ProgramFiles\Git\usr\bin;$env:ProgramFiles\Git\cmd;$env:LOCALAPPDATA\Programs\Git\usr\bin;$env:LOCALAPPDATA\Programs\Git\cmd;" +
-    [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
-    [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
+function Write-SetupLog([string]$message) {
+  Write-Host $message
+  Add-Content -LiteralPath $log -Value $message -Encoding UTF8 -ErrorAction Stop
 }
-function Run-Step($command, [string[]]$arguments) {
-  & $command @arguments
-  if ($LASTEXITCODE -ne 0) { throw "$command failed with exit code $LASTEXITCODE." }
+
+function Run-Step([string]$stage, [string]$command, [string[]]$arguments) {
+  $exe = (Get-Command -Name $command -CommandType Application -ErrorAction Stop).Source
+  Write-SetupLog "=== $stage ==="
+  Write-SetupLog "Running: $exe $($arguments -join ' ')"
+  # Windows PowerShell 5.1 can turn redirected native stderr into error records.
+  # Allow warnings through the pipeline; the actual native exit code decides success.
+  $ErrorActionPreference = 'Continue'
+  & $exe @arguments 2>&1 | ForEach-Object { Write-SetupLog ([string]$_) }
+  $code = $LASTEXITCODE
+  if ($code -ne 0) { throw "$stage failed (exit code $code). See $log for the original error." }
 }
+
 try {
-  Refresh-Path
-  if (-not (Get-Command bun.exe -ErrorAction SilentlyContinue)) {
-    Run-Step winget.exe @('install', '--id', 'Oven-sh.Bun', '--exact', '--accept-package-agreements', '--accept-source-agreements')
-    Refresh-Path
+  Set-Content -LiteralPath $log -Value "Settlers III Mod setup: $(Get-Date -Format o)" -Encoding UTF8
+  Write-SetupLog "Installation directory: $root"
+  . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
+  Update-ModPath
+  if (-not (Get-Command bun.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    Run-Step 'Installing Bun' 'winget.exe' @('install', '--id', 'Oven-sh.Bun', '--exact', '--accept-package-agreements', '--accept-source-agreements')
+    Update-ModPath
   }
-  $bun = (Get-Command bun.exe -ErrorAction Stop).Source
-  $bash = @("$env:ProgramFiles\Git\bin\bash.exe", "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-  if (-not $bash) { throw 'Git for Windows Bash is required.' }
+  $bun = (Get-Command bun.exe -CommandType Application -ErrorAction Stop).Source
+  Run-Step 'Checking Bun version' $bun @('--version')
+  if (-not (Get-Command unzip.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    throw 'unzip.exe is missing. Repair or reinstall Git for Windows, then run setup again.'
+  }
   if (-not (Test-Path -LiteralPath '.env')) { Copy-Item -LiteralPath '.env.example' -Destination '.env' }
-  Write-Host 'Installing locked dependencies...'
-  Run-Step $bun @('install', '--frozen-lockfile')
-  Write-Host 'Preparing the local, account-free game page...'
-  Run-Step $bun @('scripts/prepare-local-game.ts')
-  Write-Host 'Importing original assets and compiling views...'
-  Run-Step $bash @('-c', 'export PATH="/usr/bin:$PATH"; bun run assets:import && ./buddy build views')
+  Run-Step 'Installing locked dependencies' $bun @('install', '--frozen-lockfile')
+  $buddy = Get-ModBuddyEntry
+  Run-Step 'Preparing the local, account-free game page' $bun @('scripts/prepare-local-game.ts')
+  # Invoke Bun directly. Git Bash and the POSIX buddy wrapper are unnecessary
+  # on Windows and can fail on CRLF checkouts or argument/path conversion.
+  Run-Step 'Importing original assets' $bun @('scripts/import-assets.ts')
+  Run-Step 'Compiling views' $bun @($buddy, 'build', 'views')
   $desktop = [Environment]::GetFolderPath('Desktop')
   $shell = New-Object -ComObject WScript.Shell
   $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Settlers III Mod.lnk'))
@@ -34,9 +49,12 @@ try {
   $shortcut.WorkingDirectory = $root
   $shortcut.Description = 'Launch the local Settlers III remake with permanent upgrades'
   $shortcut.Save()
-  Write-Host "Installed in $root. Desktop shortcut created."
+  Write-SetupLog "Installed in $root. Desktop shortcut created."
   exit 0
 } catch {
-  Write-Error $_ -ErrorAction Continue
+  $message = "Setup failed: $($_.Exception.Message)"
+  Write-Host $message -ForegroundColor Red
+  Add-Content -LiteralPath $log -Value $message -Encoding UTF8 -ErrorAction SilentlyContinue
+  Write-Host "Full setup log: $log"
   exit 1
 }
