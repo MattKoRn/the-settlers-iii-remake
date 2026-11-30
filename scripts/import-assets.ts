@@ -57,6 +57,7 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     provenanceOutputs.push({ path, categories: [...new Set(categories)], inputs: [...new Set([...converterInputs, ...colorReferences.map(path => `reference:${path}`), ...inputs])], selection: [...new Set(selection)] })
   }
   // Conversion and extraction use this invocation's private owned workspace.
+  const goldMapPaths: string[] = []
   let sourceDigest = sha256
   let sourceMetadata: { repository: string, revision: string, download?: string, sha1?: string, sha256: string, edition?: string } = { repository, revision, download, sha1, sha256 }
   if (gogPath) {
@@ -69,7 +70,8 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
     }
     const gfx = await locate(gogPath, 'Gfx')
     const snd = await locate(gogPath, 'Snd')
-    const map = await locate(await locate(gogPath, 'Map'), 'TUTORIAL')
+    const mapRoot = await locate(gogPath, 'Map')
+    const map = await locate(mapRoot, 'TUTORIAL')
     const graphics = (await readdir(gfx)).filter(name => /^siedler3_\d{2}\.f8007e01f\.dat$/i.test(name)).sort()
     if (!graphics.length) throw new Error('No original Gold Edition graphics DAT files found.')
     const staged: [string, string][] = [
@@ -77,6 +79,21 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
       [await locate(snd, 'Siedler3_00.dat'), 'Snd/Siedler3_00.dat'],
       [await locate(map, 'T1.MAP'), 'Map/TUTORIAL/T1.MAP'],
     ]
+    // Keep the canonical T1 alias for existing saves. Additional maps are local
+    // conversion candidates, not claims of playable missions.
+    async function stageMaps(relative: string): Promise<void> {
+      const children = await readdir(resolve(mapRoot, relative), { withFileTypes: true })
+      for (const entry of children.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+        const path = relative ? relative + '/' + entry.name : entry.name
+        if (entry.isDirectory()) await stageMaps(path)
+        else if (entry.isFile() && /\.map$/i.test(entry.name) && path.toLowerCase() !== 'tutorial/t1.map') {
+          const destination = 'Map/' + path
+          staged.push([resolve(mapRoot, path), destination])
+          goldMapPaths.push(destination)
+        }
+      }
+    }
+    await stageMaps('')
     const snapshot = new Bun.CryptoHasher('sha256')
     for (const [from, path] of staged) {
       const to = resolve(source, path)
@@ -387,6 +404,42 @@ await importContentBundle({ directory: outputDirectory, sourceDirectory: resolve
   }))
   addOutput('maps/t1.json', ['tutorials'], [tutorialInput], [`${tutorialInput}:decoded-parts=${tutorial.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${tutorial.diagnostics.length}`])
   console.log(`Converted the original tutorial map: ${tutorial.area.size}x${tutorial.area.size}, ${tutorial.players.length} players, ${tutorial.diagnostics.length} decoder diagnostics.`)
+  if (gogPath) {
+    // Preserve exact source identities and report decoder failures individually.
+    // This catalog is explicitly local-only under the existing Gold policy.
+    const catalog: { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, diagnostics?: number, unsupportedParts?: number, error?: string }[] = []
+    const inputs = [tutorialInput]
+    catalog.push({ path: 'Map/TUTORIAL/T1.MAP', sha256: provenanceInputs.get(tutorialInput)!.sha256, asset: 't1', size: tutorial.area.size, singlePlayer: tutorial.info.singlePlayer, diagnostics: tutorial.diagnostics.length, unsupportedParts: tutorial.parts.filter(part => !part.decoded).length })
+    for (const path of goldMapPaths) {
+      const bytes = await readFile(resolve(source, path))
+      const input = addInput(`gog:${path}`, 'original-file', path, bytes)
+      inputs.push(input)
+      const digest = provenanceInputs.get(input)!.sha256
+      let decoded: ReturnType<typeof decodeOriginalMap>
+      try {
+        decoded = decodeOriginalMap(new Uint8Array(bytes))
+        if (!decoded.format.checksum.valid) throw new Error('Original map checksum is invalid')
+        if (decoded.area.size < 8 || decoded.area.size > 1024) throw new Error('Map dimensions are outside the browser loader limits')
+      }
+      catch (error) {
+        catalog.push({ path, sha256: digest, asset: null, error: error instanceof Error ? error.message : String(error) })
+        continue
+      }
+      const asset = `gold-${catalog.length}-${digest.slice(0, 16)}`
+      const target = `maps/${asset}.json`
+      await Bun.write(resolve(output, target), JSON.stringify({
+        version: 1, source: { path, sha256: digest, version: decoded.format.version }, size: decoded.area.size,
+        layers: { elevation: layer(decoded.area.elevation), landscape: layer(decoded.area.landscape), objects: layer(decoded.area.objects), resourceType: layer(decoded.area.resourceType), resourceAmount: layer(decoded.area.resourceAmount) },
+        players: decoded.players, settlers: decoded.settlers, buildings: decoded.buildings, stacks: decoded.stacks,
+      }))
+      const category: ContentCategory = /^Map\/TUTORIAL\//i.test(path) ? 'tutorials' : decoded.info.singlePlayer ? 'mission-runtime-data' : 'skirmish-maps'
+      addOutput(target, [category], [input], [`${input}:decoded-parts=${decoded.parts.filter(part => part.decoded).map(part => part.type).join('+')},diagnostics=${decoded.diagnostics.length}; terrain and starting entities only`])
+      catalog.push({ path, sha256: digest, asset, size: decoded.area.size, singlePlayer: decoded.info.singlePlayer, diagnostics: decoded.diagnostics.length, unsupportedParts: decoded.parts.filter(part => !part.decoded).length })
+    }
+    await Bun.write(resolve(output, 'maps/gold-catalog.json'), JSON.stringify({ version: 1, playableMissionsVerified: false, maps: catalog }, null, 2))
+    addOutput('maps/gold-catalog.json', ['generated-metadata'], inputs, ['Installed original MAP source identities, conversion results and decoder diagnostic counts'])
+    console.log(`Gold map catalog: ${catalog.filter(map => map.asset).length} converted, ${catalog.filter(map => !map.asset).length} not converted. Campaign execution is not verified.`)
+  }
   await writeContentManifest(output, { schemaVersion: 1, originalSource: { id: sourceId, sha256: sourceDigest }, inputs: [...provenanceInputs.values()], files: provenanceOutputs })
   console.log(`Converted ${Object.keys(soundFiles).length} original sounds to PCM WAV.`)
   console.log(`Recorded exact file hashes, source-file identities and conversion selectors for ${provenanceOutputs.length} files. Redistribution rights remain unverified.`)

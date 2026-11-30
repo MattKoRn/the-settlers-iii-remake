@@ -1,9 +1,11 @@
 import type { EncodedMapPart, MapDecodeErrorCode } from '../../scripts/lib/s3-map'
 import { existsSync } from 'node:fs'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { expect, test } from 'bun:test'
 import { cryptMapPart, decodeOriginalMap, encodeOriginalMap, MAP_PART, MapDecodeError, mapChecksum, summarizeOriginalMap } from '../../scripts/lib/s3-map'
-import { DEMO_ARCHIVE, DEMO_INVENTORY, inspectDemoMap, loadDemoMaps, mapReceipt, sha256 } from '../../scripts/maps'
+import { DEMO_ARCHIVE, DEMO_INVENTORY, inspectDemoMap, inspectInstalledMaps, loadDemoMaps, mapReceipt, sha256 } from '../../scripts/maps'
 
 const words = (size: 2 | 4, ...values: number[]): number[] => values.flatMap(value => Array.from({ length: size }, (_, i) => (value >>> (i * 8)) & 255))
 const text = (value: string, length: number): number[] => Array.from({ length }, (_, i) => value.charCodeAt(i) || 0)
@@ -51,6 +53,21 @@ test('part encryption and checksum follow the hand-computed reference scheme', (
   const bytes = encodeOriginalMap(11, parts()), view = new DataView(bytes.buffer)
   expect([bytes.length % 4, view.getUint32(4, true), view.getUint32(8, true), view.getUint32(12, true)]).toEqual([0, 11, 66, 12])
   expect([...bytes.subarray(16, 20)]).toEqual([...cryptMapPart(Uint8Array.from([1, 2, 3, 4]), 66, 'encrypt')])
+})
+
+test('installed map inventory walks subdirectories and reports broken files without hiding valid maps', async () => {
+  const directory = await mkdtemp(resolve(tmpdir(), 'settlers-gold-maps-'))
+  try {
+    await mkdir(resolve(directory, 'TUTORIAL'))
+    await writeFile(resolve(directory, 'TUTORIAL/T1.MAP'), encodeOriginalMap(11, parts()))
+    await writeFile(resolve(directory, 'broken.map'), Uint8Array.of(1, 2, 3))
+    await writeFile(resolve(directory, 'ignore.txt'), 'not a map')
+    const reports = await inspectInstalledMaps(directory)
+    expect(reports.map(report => report.path).sort()).toEqual(['TUTORIAL/T1.MAP', 'broken.map'].sort())
+    expect(reports.find(report => report.path === 'TUTORIAL/T1.MAP')).toMatchObject({ checksumValid: true, version: 11 })
+    expect(typeof reports.find(report => report.path === 'broken.map')?.error).toBe('string')
+  }
+  finally { await rm(directory, { recursive: true, force: true }) }
 })
 
 test('a synthetic map round-trips geometry, entities, goods, players, teams and objectives', () => {

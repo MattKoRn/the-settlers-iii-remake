@@ -890,7 +890,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     /** Switches the overview's territory, settler or building display (manual: The Overview Map). */
     overview(change: Partial<MinimapOptions>) { minimap = { ...minimap, ...change }; drawOverview(); emit() },
     /** Centres the playing area on a tile, as clicking an alert does. */
-    goto(x: number, y: number) { if (!session) return; const { map } = session.state; renderer.home({ x, y }, map.elevation[y * map.width + x]); cursor = { x, y }; drawOverview() },
+    goto(x: number, y: number) { if (!session) return; const { map } = session.state; holdCamera(); renderer.home({ x, y }, map.elevation[y * map.width + x]); cursor = { x, y }; drawOverview() },
     home: center,
     save: persist, load,
     workArea() {

@@ -47,8 +47,12 @@ It installs Git and Bun if needed through Windows Package Manager, clones or
 fast-forwards this fork's main branch under `%LOCALAPPDATA%\SettlersIII-Mod`,
 automatically locates the installed GOG Settlers III Ultimate Collection via
 GOG/uninstall registry entries (both registry views) and common game libraries
-on fixed drives, then imports its original graphics, selected sounds and T1
-tutorial map locally using Gold Edition numbering instead of the demo mapping.
+on fixed drives, then imports its original graphics, selected sounds and maps
+locally using Gold Edition numbering instead of the demo mapping. Additional
+installed MAP files are converted when the decoder supports them, and a local
+`maps/gold-catalog.json` records source hashes, failures and diagnostic counts.
+The new-game menu still exposes only its existing playable scenarios; a map
+conversion is not a complete mission or campaign.
 If automatic discovery fails, enter the game folder when prompted, or set
 `SETTLERS3_GOG_PATH` before running setup. The original installation is read-only;
 no demo download or silent demo fallback occurs in this installer. Converted
@@ -87,18 +91,18 @@ In a single-player settlement:
   this device, and falls back to original rendering if WebGL2 or the display size
   is unsupported. The filter covers the complete map, not the DOM UI or minimap.
   Vanilla play starts with the filter off. No simulation or save data changes.
-- Skirmishes are always played in the live simulation, with army AI and a smooth
-  camera following friendly units, even when economy autoplay is off.
+- Skirmishes are always played in the live simulation. Your army and economy
+  use AI only while autoplay is enabled. Camera tracking is independently
+  optional; manual panning, zooming and centering suspend it for five seconds.
 - 50 permanent upgrades span Military (three unit classes) and Economy (four
   production groups). Military levels are decimal big integers with no level
-  cap; the engine clamps damage to its existing safe projectile range. Production
+  cap; the mod bounds damage to one quarter through four times base damage. Production
   upgrades cap at 50 levels and halve work duration at most.
-- Kills roll for a drop based on elapsed active wall-clock time since the last
-  kill. With frequent kills the expected rate is approximately one per ten
-  minutes; in quiet settlements drops are rarer. Offline time is credited at
-  one expected level per ten minutes, using the complete elapsed duration and
-  an explicitly dismissible report. Offline progress awards upgrade levels,
-  not simulated resources, battles, or goods.
+- Each ten minutes of active wall-clock play banks an upgrade drop, redeemed
+  one at a time on kills. Earned time carries across kills and restarts. Offline
+  time earns one upgrade per complete ten minutes and carries incomplete
+  intervals across visits, with an explicitly dismissible report. Offline
+  progress awards upgrade levels, not simulated resources, battles, or goods.
 - The local upgrade profile is separate from world checkpoints. It survives
   new settlements and logs each online drop and grouped offline awards in the
   in-game upgrade chat. Computer players receive temporary seeded profiles

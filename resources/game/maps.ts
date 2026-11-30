@@ -1,9 +1,24 @@
 import type { OriginalMapInput } from './engine'
 
+export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, diagnostics?: number, unsupportedParts?: number, error?: string }
+
+const validMapAsset = (name: string): boolean => name === 't1' || /^gold-[1-9]\d*-[a-f0-9]{16}$/.test(name)
+
+/** Local conversion catalog; a decoded map is not necessarily a playable mission. */
+export async function loadGoldMapCatalog(): Promise<GoldMapEntry[]> {
+  const response = await fetch('/assets/settlers-original/maps/gold-catalog.json', { cache: 'no-cache' })
+  if (!response.ok) throw new Error('No local Gold map catalog. Run Setup-Mod.bat with your installed Gold Edition.')
+  const raw = await response.json() as { version?: number, playableMissionsVerified?: boolean, maps?: GoldMapEntry[] }
+  if (raw?.version !== 1 || raw.playableMissionsVerified !== false || !Array.isArray(raw.maps) || raw.maps.length > 100000
+    || raw.maps.some(map => !map || typeof map.path !== 'string' || !/^[a-f0-9]{64}$/.test(map.sha256) || (map.asset !== null && (typeof map.asset !== 'string' || !validMapAsset(map.asset))))) throw new Error('The Gold map catalog is invalid.')
+  return raw.maps
+}
+
 export interface OriginalMapAsset { input: OriginalMapInput, source: { path: string, sha256: string } }
 
 /** Loads a converted original map. The file is local converted media, still validated before use. */
 export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
+  if (!validMapAsset(name)) throw new Error('Invalid original map asset identifier.')
   const response = await fetch(`/assets/settlers-original/maps/${name}.json`)
   if (!response.ok) throw new Error('The original map is missing. Run bun run assets:import before starting the game.')
   const raw = await response.json() as Record<string, any>
