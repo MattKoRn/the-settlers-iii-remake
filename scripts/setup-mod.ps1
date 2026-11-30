@@ -20,7 +20,11 @@ function Run-Step([string]$stage, [string]$command, [string[]]$arguments) {
   $lines = 0
   & $exe @arguments 2>&1 | ForEach-Object {
     $lines++
-    Write-SetupLog ([string]$_)
+    if ($_ -is [System.Management.Automation.ErrorRecord]) {
+      Write-SetupLog $_.Exception.Message
+    } else {
+      Write-SetupLog ([string]$_)
+    }
   }
   $code = $LASTEXITCODE
   if ($code -ne 0) {
@@ -63,7 +67,34 @@ try {
   Run-Step 'Importing installed GOG Gold Edition assets' $bun @('scripts/import-assets.ts')
   # Only build the offline routes; do not compile the public/authenticated site.
   # Use the installed CLI directly, not bunx (which may select the old lock).
-  Run-Step 'Compiling offline game' $bun @('node_modules/@stacksjs/stx/dist/cli.js', 'build', '--pages', 'resources/views-local', '--out', 'dist-mod', '--domain', 'http://127.0.0.1:3450', '--no-sitemap', '--no-cache')
+  # STX 0.2.974 prepares responsive variants for every public raster during
+  # SSG, even when imageWarmup is false. Gold sprite atlases can exceed the
+  # VP8/WebP frame limit (16383 px). Their coordinates and provenance depend
+  # on the exact PNG bytes, so compile without public image delivery, then
+  # copy all public files into the static build unchanged.
+  $emptyPublic = Join-Path ([System.IO.Path]::GetTempPath()) ("settlers-mod-public-" + [Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $emptyPublic -ErrorAction Stop | Out-Null
+  try {
+    Run-Step 'Compiling offline game' $bun @('node_modules/@stacksjs/stx/dist/cli.js', 'build', '--pages', 'resources/views-local', '--out', 'dist-mod', '--domain', 'http://127.0.0.1:3450', '--no-sitemap', '--no-cache', '--public', $emptyPublic)
+  } finally {
+    Remove-Item -LiteralPath $emptyPublic -Force
+  }
+  Write-SetupLog '=== Copying original public assets without image optimization ==='
+  Get-ChildItem -LiteralPath 'public' -Force | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination 'dist-mod' -Recurse -Force -ErrorAction Stop
+  }
+  # Check the content-addressed atlas actually reached the served directory.
+  $sourceAssets = 'public/assets/settlers-original'
+  $servedAssets = 'dist-mod/assets/settlers-original'
+  $atlasManifest = Get-Content -LiteralPath (Join-Path $sourceAssets 'manifest.json') -Raw | ConvertFrom-Json
+  $atlasName = [string]$atlasManifest.atlas
+  if ($atlasName -notmatch '^sprites\.([0-9a-f]{64})\.png$') { throw 'Invalid original sprite atlas filename.' }
+  $expectedHash = $Matches[1]
+  $atlasHash = (Get-FileHash -LiteralPath (Join-Path $servedAssets $atlasName) -Algorithm SHA256).Hash
+  if ($atlasHash -ne $expectedHash) { throw 'The compiled game sprite atlas does not match the imported original.' }
+  $manifestHash = (Get-FileHash -LiteralPath (Join-Path $sourceAssets 'manifest.json') -Algorithm SHA256).Hash
+  if ((Get-FileHash -LiteralPath (Join-Path $servedAssets 'manifest.json') -Algorithm SHA256).Hash -ne $manifestHash) { throw 'The compiled game sprite manifest does not match the imported original.' }
+  Write-SetupLog "Verified unmodified sprite atlas: $atlasName ($($atlasManifest.width)x$($atlasManifest.height))"
   $gamePage = @('dist-mod/local-game/index.html', 'dist-mod/local-game.html') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
   if (-not $gamePage) { throw 'The compiler did not produce the local game page.' }
   $html = Get-Content -LiteralPath $gamePage -Raw
