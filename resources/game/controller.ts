@@ -297,6 +297,8 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   let setupOpen = false
   const modal = (): boolean => setupOpen || !!(progress?.view.open || progress?.view.offline)
   let progressHeartbeat = 0, profileHidden = false
+  let cameraHoldUntil = 0, cameraFocusId: number | null = null
+  const holdCamera = (): void => { cameraHoldUntil = performance.now() + 5000 }
   let ownAI: EconomicAI | null = null
   let rivals = new Map<number, Levels>()
   let session: Session | null = null, selected: number | null = null, tool: string | null = null, cursor: Point | null = null
@@ -368,7 +370,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   overview?.addEventListener('click', event => {
     const tile = overviewTile(event)
     if (!tile || !session) return
-    renderer.home(tile, session.state.map.elevation[tile.y * session.state.map.width + tile.x]); cursor = tile; drawOverview()
+    holdCamera(); renderer.home(tile, session.state.map.elevation[tile.y * session.state.map.width + tile.x]); cursor = tile; drawOverview()
   }, { signal: lifetime.signal })
   // A right click on the overview gives the marked soldiers or thief the same order as on the map.
   overview?.addEventListener('contextmenu', event => {
@@ -401,10 +403,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
     }
     if (assetsReady) { try { syncPlayerColors(next) } catch (error) { next.dispose(); throw error } }
     session?.dispose(); session = next; selected = null; tool = null; thief = null; accumulator = 0
+    cameraFocusId = null; cameraHoldUntil = 0
     troops = createTroops(() => session, me)
     const nextSeq = (player: number): number => Math.max(0, ...next.state.pending.filter(c => c.player === player).map(c => c.seq + 1), ...next.state.results.filter(r => r.player === player).map(r => r.seq + 1))
     seq = nextSeq(me)
-    computers = next.state.players.filter(p => p.controller === 'computer').map(p => ({ ai: economicAI(p.id, { military: RIVAL_MILITARY }), sequence: { next: nextSeq(p.id) } }))
+    computers = next.state.players.filter(p => p.controller === 'computer' && p.id !== me).map(p => ({ ai: economicAI(p.id, { military: RIVAL_MILITARY }), sequence: { next: nextSeq(p.id) } }))
     if (progress) {
       progress.view.battle = next.state.players.some(p => p.id !== me && p.controller === 'computer')
       ownAI = economicAI(me, { military: RIVAL_MILITARY })
@@ -669,7 +672,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (Math.hypot(dx, dy) > 6) pointer.moved = true
       if (!pointer.moved) return
       if (pointer.button === 0 && !pointer.touch && !tool) { const start = local({ clientX: pointer.x, clientY: pointer.y } as MouseEvent), end = local(event); band = { x0: start.x, y0: start.y, x1: end.x, y1: end.y } }
-      else { renderer.camera.x = pointer.cameraX + dx; renderer.camera.y = pointer.cameraY + dy }
+      else { holdCamera(); renderer.camera.x = pointer.cameraX + dx; renderer.camera.y = pointer.cameraY + dy }
     }
   })
   on('pointerup', event => {
@@ -711,7 +714,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   on('wheel', event => {
     // A guest map sits inside a scrolling page, so only a deliberate Ctrl/Cmd wheel or pinch zooms it.
     if (options.guest && !(event.ctrlKey || event.metaKey)) return
-    event.preventDefault()
+    event.preventDefault(); holdCamera()
     const bounds = canvas.getBoundingClientRect(), x = event.clientX - bounds.left, y = event.clientY - bounds.top, old = renderer.camera.zoom
     renderer.camera.zoom = Math.max(0.5, Math.min(3, old * Math.exp(-event.deltaY * 0.001)))
     const ratio = renderer.camera.zoom / old
@@ -738,12 +741,12 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (!event.altKey) thief = null
       const n = Number(digit[1]), center = troops.key(n, modifiers(event))
       if (event.altKey) report(`Group ${n} holds ${formatNumber(troops.selected().length)} soldiers. Press ${n} to mark them, twice to find them.`)
-      else if (center) renderer.home(center, map.elevation[center.y * map.width + center.x])
+      else if (center) { holdCamera(); renderer.home(center, map.elevation[center.y * map.width + center.x]) }
       else report(troops.selected().length ? `Group ${n}: ${formatNumber(troops.selected().length)} soldiers marked.` : `Group ${n} is empty. Mark soldiers and press Alt+${n}.`)
     }
     if (event.key === ' ' && !link) speed = speed === 0 ? 1 : 0
     if (event.key === 'Escape') { tool = null; selected = null; thief = null; troops.clear() }
-    if (event.key.toLowerCase() === 'h') center()
+    if (event.key.toLowerCase() === 'h') { holdCamera(); center() }
     if (event.key.toLowerCase() === 's') void persist()
     emit()
   })
@@ -760,11 +763,11 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
   const toggleAutoPlay = (): void => {
     if (!progress || !ready || modal()) return
     progress.view.autoPlay = !progress.view.autoPlay; progress.save()
-    report(progress.view.autoPlay ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay off. In skirmishes the army remains AI-controlled.')
+    report(progress.view.autoPlay ? 'Autoplay: your economy and army are AI-controlled.' : 'Autoplay off. You control your settlement and army.')
   }
   const toggleAutoCamera = (): void => {
-    if (!progress || !ready || modal() || progress.view.battle) return
-    progress.view.autoCamera = !progress.view.autoCamera; progress.save(); emit()
+    if (!progress || !ready || modal()) return
+    progress.view.autoCamera = !progress.view.autoCamera; cameraHoldUntil = 0; cameraFocusId = null; progress.save(); emit()
   }
   if (progress) {
     document.addEventListener('keydown', event => {
@@ -805,10 +808,6 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
             const sequence = { next: seq }
             stepAI(session, ownAI, sequence); seq = sequence.next
           }
-          else if (progress?.view.battle && session.state.tick % 80 === 0) {
-            for (const order of militaryOrders({ ...observe(session, me), interval: 80 }, RIVAL_MILITARY))
-              session.enqueue({ ...order, tick: session.state.tick, player: me, seq: seq++ })
-          }
           session.advance(1)
         }
         accumulator -= ticks
@@ -819,15 +818,20 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       if (sinceSave >= 30000) { sinceSave = 0; void persist() }
     }
     if (session) {
-      if (progress && (progress.view.autoCamera || progress.view.battle) && !modal() && !profileHidden && !pointer) {
+      if (progress?.view.autoCamera && speed > 0 && !modal() && !profileHidden && !pointer && !tool && performance.now() >= cameraHoldUntil) {
         // Follow only our own units. Prefer troops engaged in a battle, then an active marching unit.
         const own = [...session.state.settlers.values()].filter(s => s.owner === me && !s.inside)
         const soldiers = own.filter(s => s.soldier)
-        const focus = soldiers.find(s => s.soldier!.attack > 0) ?? soldiers.find(s => s.soldier!.order >= 0) ?? soldiers[0] ?? own[0] ?? castle()
+        const fighting = soldiers.filter(s => s.soldier!.attack > 0)
+        const marching = soldiers.filter(s => s.soldier!.order >= 0)
+        const candidates = fighting.length ? fighting : marching.length ? marching : soldiers.length ? soldiers : own
+        const tracked = candidates.find(s => s.id === cameraFocusId) ?? candidates[0]
+        cameraFocusId = tracked?.id ?? null
+        const focus = tracked ?? castle()
         if (focus) {
           const { x, y } = renderer.camera
           renderer.home(focus, session.state.map.elevation[focus.y * session.state.map.width + focus.x])
-          const blend = 1 - Math.exp(-Math.min(delta, 100) / 450)
+          const blend = reduceMotion() ? 1 : 1 - Math.exp(-Math.min(delta, 100) / 450)
           renderer.camera.x = x + (renderer.camera.x - x) * blend
           renderer.camera.y = y + (renderer.camera.y - y) * blend
         }

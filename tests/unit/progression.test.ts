@@ -35,13 +35,36 @@ describe('permanent progression', () => {
     reloaded.dismiss()
     expect(JSON.parse(store.getItem(PROFILE_KEY)!).pending).toBeNull()
   })
-  test('kill rolls use active time and report in the chat', () => {
+  test('kills redeem banked active time and report in the chat', () => {
     const p = new Progression(device(), 0, () => 0)
     expect(p.kill()).toBeNull()
     p.activeTime(600)
     expect(p.kill()).toContain('Upgrade drop')
     expect(total(p.view.levels)).toBe(1n)
     expect(p.kill()).toBeNull()
+  })
+  test('short sessions carry offline remainder and clock rollback cannot repeat awards', () => {
+    const store = device()
+    new Progression(store, 1000, () => 0)
+    const a = new Progression(store, 301000, () => 0)
+    expect(total(a.view.levels)).toBe(0n)
+    const b = new Progression(store, 601000, () => 0)
+    expect(total(b.view.levels)).toBe(1n)
+    new Progression(store, 1000, () => 0)
+    expect(total(new Progression(store, 601000, () => 0).view.levels)).toBe(1n)
+  })
+  test('frequent kills and reloads preserve earned active intervals', () => {
+    const store = device(), a = new Progression(store, 1000, () => 0)
+    a.activeTime(300)
+    expect(a.kill()).toBeNull()
+    a.save(1000)
+    const b = new Progression(store, 1000, () => 0)
+    b.activeTime(1500)
+    expect(b.kill()).not.toBeNull()
+    expect(b.kill()).not.toBeNull()
+    expect(b.kill()).not.toBeNull()
+    expect(b.kill()).toBeNull()
+    expect(total(b.view.levels)).toBe(3n)
   })
   test('unbounded levels are preserved as decimal strings', () => {
     const store = device()
@@ -65,7 +88,8 @@ describe('permanent progression', () => {
     const target = { owner: 2, profession: 'pikeman' } as Settler
     const kills: number[] = []
     installModifiers(ctx, { levels: player => player === 1 ? { 'swordsman:attack': '100', 'work:woodcutter': '50' } : {}, kill: player => kills.push(player) })
-    expect(combatDamage(ctx, attacker, target, 10, true)).toBeGreaterThan(10)
+    expect(combatDamage(ctx, attacker, target, 10, true)).toBe(40)
+    expect(combatDamage(ctx, attacker, target, 0, true)).toBe(0)
     expect(combatDamage(other, attacker, target, 10, true)).toBe(10)
     expect(workTicks(ctx, 1, 'woodcutter', 100)).toBe(50)
     expect(workTicks(other, 1, 'woodcutter', 100)).toBe(100)

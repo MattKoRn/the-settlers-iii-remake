@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
 import { decodeOriginalMap, MAP_REFERENCE, summarizeOriginalMap } from './lib/s3-map'
 
 const root = resolve(import.meta.dir, '..')
@@ -82,26 +83,54 @@ export function mapReceipt(archive: InventoryFile, maps: DemoMap[]): Record<stri
   }
 }
 
+/** Inspect every installed original map without modifying the installation or publishing its data. */
+export async function inspectInstalledMaps(directory: string): Promise<Record<string, unknown>[]> {
+  const entries: Record<string, unknown>[] = []
+  async function walk(relative: string): Promise<void> {
+    const children = await readdir(resolve(directory, relative), { withFileTypes: true })
+    for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = relative ? relative + '/' + child.name : child.name
+      if (child.isDirectory()) await walk(path)
+      else if (child.isFile() && /\.map$/i.test(child.name)) {
+        const bytes = await readFile(resolve(directory, path)), hash = sha256(bytes)
+        try { entries.push(inspectDemoMap({ path, bytes, sha256: hash })) }
+        catch (error) { entries.push({ path, bytes: bytes.length, sha256: hash, error: error instanceof Error ? error.message : String(error) }) }
+      }
+    }
+  }
+  await walk('')
+  if (!entries.length) throw new Error('No original MAP files found. Select the installed Gold Edition Map directory.')
+  return entries
+}
+
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
-    if (!args.includes('--inventory') || args.some(arg => !['--inventory', '--json', '--receipt'].includes(arg))) throw new Error('Usage: bun scripts/maps.ts --inventory [--json] [--receipt]')
-    const { archive, maps } = await loadDemoMaps()
-    const reports = maps.map(inspectDemoMap)
-    if (args.includes('--json')) console.log(JSON.stringify({ schemaVersion: 1, archive, maps: reports }, null, 2))
-    else {
-      console.log(`Demo archive verified: ${archive.sha256}`)
-      for (const report of reports) {
-        const counts = report.counts as Record<string, number>, players = report.players as { civilization: number, startX: number, startY: number }[]
-        console.log(`${report.path}: version ${report.version} (${report.versionReferenceName}, reference label), ${counts.size}x${counts.size}, checksum ${report.checksumValid ? 'valid' : 'invalid'}, ${report.singlePlayer ? 'single player' : 'multiplayer'}`)
-        console.log(`  players ${players.map(player => `civ ${player.civilization} at ${player.startX},${player.startY}`).join('; ')}`)
-        console.log(`  settlers ${counts.settlers}, buildings ${counts.buildings}, stacks ${counts.stacks}, object tiles ${counts.objectTiles}, resource tiles ${counts.resourceTiles}, team sets ${counts.teamSets}`)
-        console.log(`  ${(report.diagnostics as unknown[]).length} diagnostics, ${report.unsupportedParts} of ${report.parts} parts not decoded`)
-      }
+    if (args[0] === '--gold-maps') {
+      if (args.length !== 2 || !args[1]) throw new Error('Usage: bun scripts/maps.ts --gold-maps <installed Map directory>')
+      const maps = await inspectInstalledMaps(args[1])
+      console.log(JSON.stringify({ schemaVersion: 1, evidenceClass: 'unexecuted-binary-decode', executed: false, originalBehaviorAdmitted: false, maps }, null, 2))
+      if (maps.some(map => map.error || !map.checksumValid)) process.exitCode = 1
     }
-    if (args.includes('--receipt')) {
-      await Bun.write(RECEIPT, `${JSON.stringify(mapReceipt(archive, maps), null, 2)}\n`)
-      console.error(`Wrote ${RECEIPT}`)
+    else {
+      if (!args.includes('--inventory') || args.some(arg => !['--inventory', '--json', '--receipt'].includes(arg))) throw new Error('Usage: bun scripts/maps.ts --inventory [--json] [--receipt]')
+      const { archive, maps } = await loadDemoMaps()
+      const reports = maps.map(inspectDemoMap)
+      if (args.includes('--json')) console.log(JSON.stringify({ schemaVersion: 1, archive, maps: reports }, null, 2))
+      else {
+        console.log(`Demo archive verified: ${archive.sha256}`)
+        for (const report of reports) {
+          const counts = report.counts as Record<string, number>, players = report.players as { civilization: number, startX: number, startY: number }[]
+          console.log(`${report.path}: version ${report.version} (${report.versionReferenceName}, reference label), ${counts.size}x${counts.size}, checksum ${report.checksumValid ? 'valid' : 'invalid'}, ${report.singlePlayer ? 'single player' : 'multiplayer'}`)
+          console.log(`  players ${players.map(player => `civ ${player.civilization} at ${player.startX},${player.startY}`).join('; ')}`)
+          console.log(`  settlers ${counts.settlers}, buildings ${counts.buildings}, stacks ${counts.stacks}, object tiles ${counts.objectTiles}, resource tiles ${counts.resourceTiles}, team sets ${counts.teamSets}`)
+          console.log(`  ${(report.diagnostics as unknown[]).length} diagnostics, ${report.unsupportedParts} of ${report.parts} parts not decoded`)
+        }
+      }
+      if (args.includes('--receipt')) {
+        await Bun.write(RECEIPT, `${JSON.stringify(mapReceipt(archive, maps), null, 2)}\n`)
+        console.error(`Wrote ${RECEIPT}`)
+      }
     }
   }
   catch (error) {

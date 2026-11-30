@@ -209,7 +209,7 @@ onDestroy(() => game?.dispose())
         <div :if="view().progress.enabled" class="progress-controls" aria-label="Permanent progression">
           <button type="button" class="map-button" :disabled="!view().ready" @click="game?.toggleUpgrades()" title="Permanent upgrades (U)">Upgrades (U)</button>
           <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoPlay" @click="game?.toggleAutoPlay()" title="Toggle economy autoplay (A)">Auto (A): {{ view().progress.autoPlay ? 'On' : 'Off' }}</button>
-          <button type="button" class="map-button" :disabled="!view().ready || view().progress.battle" :aria-pressed="view().progress.autoCamera || view().progress.battle" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.battle || view().progress.autoCamera ? 'On' : 'Off' }}</button>
+          <button type="button" class="map-button" :disabled="!view().ready" :aria-pressed="view().progress.autoCamera" @click="game?.toggleAutoCamera()" title="Follow your units (C)">Camera (C): {{ view().progress.autoCamera ? 'On' : 'Off' }}</button>
         </div>
         <div class="guide-panel" :if="showGuide()" tabindex="0" role="region" aria-label="Playing guide">
           <h2>Every good is carried.</h2>

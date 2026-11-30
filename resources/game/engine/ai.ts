@@ -303,7 +303,8 @@ export function militaryOrders(o: Observation, policy: MilitaryPolicy): Order[] 
   // Scouting: the declared party approaches reachable explored frontier in a direction that turns with time.
   if (!targets.length && view.tick % policy.scoutEvery < (o.interval ?? 1)) {
     const readyIds = new Set(ready.map(s => s.id))
-    const available = movable.slice().sort((a, b) => Number(!readyIds.has(a.id)) - Number(!readyIds.has(b.id)) || a.id - b.id)
+    const available = movable.filter(s => s.inside || readyIds.has(s.id)).sort((a, b) => Number(!readyIds.has(a.id)) - Number(!readyIds.has(b.id)) || a.id - b.id)
+    if (!available.length) return orders
     const party = available.slice(0, mine.length >= policy.attackAt ? Math.max(1, Math.min(available.length, policy.scoutParty ?? 1)) : 1)
     const unknownOnRay = ([dx, dy]: readonly [number, number]): Point | null => {
       for (let step = 1; step < Math.max(o.width, o.height); step++) {

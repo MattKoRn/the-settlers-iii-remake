@@ -92,7 +92,7 @@ function cleanLevels(raw: unknown, cap = true): Levels {
   }
   return result
 }
-interface Stored { levels: Levels, lastSeen: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean }
+interface Stored { levels: Levels, lastSeen: number, active?: number, offlineRemainder?: number, pending: OfflineReport | null, chat: string[], autoPlay: boolean, autoCamera: boolean }
 type Device = Pick<Storage, 'getItem' | 'setItem'>
 
 /** A device-local profile, independent of settlement slots and rule identities. */
@@ -100,6 +100,7 @@ export class Progression {
   readonly view: ProgressView = { ...emptyProgress(), enabled: true }
   private seen: number
   private active = 0
+  private offlineRemainder = 0
   constructor(private device: Device | null, now = Date.now(), private rng: () => number = Math.random) {
     this.seen = now
     try {
@@ -110,7 +111,9 @@ export class Progression {
       this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
       if (p.pending && Number.isSafeInteger(p.pending.seconds) && p.pending.seconds >= 0) this.view.offline = { seconds: p.pending.seconds, drops: cleanLevels(p.pending.drops, false) }
-      this.seen = typeof p.lastSeen === 'number' && Number.isSafeInteger(p.lastSeen) && p.lastSeen >= 0 ? Math.min(now, p.lastSeen) : now
+      this.active = typeof p.active === 'number' && Number.isFinite(p.active) && p.active >= 0 ? p.active : 0
+      this.offlineRemainder = typeof p.offlineRemainder === 'number' && Number.isInteger(p.offlineRemainder) && p.offlineRemainder >= 0 && p.offlineRemainder < DROP_SECONDS ? p.offlineRemainder : 0
+      this.seen = typeof p.lastSeen === 'number' && Number.isSafeInteger(p.lastSeen) && p.lastSeen >= 0 ? p.lastSeen : now
       this.resume(now)
     }
     catch { this.device = null; this.view.error = 'Permanent profile could not be read. Progress is temporary; the existing profile was left untouched.' }
@@ -124,7 +127,7 @@ export class Progression {
     if (!this.device) { this.view.error ||= 'Permanent profile storage is unavailable.'; return }
     try {
       const { levels, offline, chat, autoPlay, autoCamera } = this.view
-      this.device.setItem(PROFILE_KEY, JSON.stringify({ levels, lastSeen: this.seen, pending: offline, chat, autoPlay, autoCamera } satisfies Stored))
+      this.device.setItem(PROFILE_KEY, JSON.stringify({ levels, lastSeen: this.seen, active: this.active, offlineRemainder: this.offlineRemainder, pending: offline, chat, autoPlay, autoCamera } satisfies Stored))
       this.view.error = ''
     }
     catch { this.view.error = 'Permanent profile could not be saved. Keep this window open and check device storage.' }
@@ -132,7 +135,9 @@ export class Progression {
   resume(now = Date.now()): void {
     const seconds = Math.max(0, Math.floor((now - this.seen) / 1000))
     if (seconds > 0) {
-      const drops = this.offlineDrops(seconds)
+      const accrued = seconds + this.offlineRemainder
+      this.offlineRemainder = accrued % DROP_SECONDS
+      const drops = this.offlineDrops(accrued - this.offlineRemainder)
       const pending = this.view.offline ?? { seconds: 0, drops: {} }
       for (const [id, n] of Object.entries(drops)) pending.drops[id] = (level(pending.drops, id) + BigInt(n)).toString()
       pending.seconds += seconds
@@ -161,11 +166,10 @@ export class Progression {
     for (const u of UPGRADES) if (drops[u.id]) this.view.chat.push('[Upgrade drop · ' + source + '] ' + u.sub + ' / ' + u.name + ' +' + formatNumber(drops[u.id]) + ' → Lv ' + formatNumber(this.view.levels[u.id]))
     this.view.chat = this.view.chat.slice(-100)
   }
-  /** A kill is the only online drop trigger. Time since the last kill sets its probability. */
+  /** Each complete interval earns one banked drop, redeemed on a kill. */
   kill(): string | null {
-    const chance = -Math.expm1(-this.active / DROP_SECONDS)
-    this.active = 0
-    if (this.rng() >= chance) return null
+    if (this.active < DROP_SECONDS) return null
+    this.active -= DROP_SECONDS
     const drops: Levels = {}
     this.roll(drops); this.announce(drops, 'kill'); this.save()
     return Object.keys(drops).length ? this.view.chat.at(-1) ?? null : null
@@ -227,7 +231,8 @@ export function combatDamage(ctx: Context, attacker: Settler, target: Settler, b
   const a = mod.levels(attacker.owner) ?? EMPTY, d = mod.levels(target.owner) ?? EMPTY
   const attack = attacker.profession + ':', defense = target.profession + ':'
   const log = bonus(a, attack + 'attack') + bonus(a, attack + 'attack-' + target.profession) + bonus(a, attack + (home ? 'home' : 'away')) - bonus(d, defense + 'defense') - bonus(d, defense + 'defense-' + attacker.profession)
-  return Math.max(1, Math.min(1_000_000, Math.round(base * Math.exp(log))))
+  if (base <= 0) return base
+  return Math.max(1, Math.round(base * Math.exp(Math.max(-Math.log(4), Math.min(Math.log(4), log)))))
 }
 export function workTicks(ctx: Context, owner: number, building: string, ticks: number): number {
   const mod = modifiers.get(ctx)
