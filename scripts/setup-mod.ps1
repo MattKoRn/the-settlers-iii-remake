@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$env:NO_COLOR = '1'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 $log = Join-Path $env:LOCALAPPDATA 'SettlersIII-Mod-setup.log'
@@ -44,14 +46,29 @@ try {
   }
   if (-not (Test-Path -LiteralPath '.env')) { Copy-Item -LiteralPath '.env.example' -Destination '.env' }
   Run-Step 'Installing locked dependencies' $bun @('install', '--frozen-lockfile')
+  # The checked-in framework lock predates the two upstream Windows fixes:
+  # stacksjs/stx@7c25371 (server imports) and @b62a868 (virtual client entries).
+  # Use the released, matching STX packages for this local installation only.
+  # --no-save keeps package.json and bun.lock intact for the next git pull.
+  $stxVersion = '0.2.974'
+  Run-Step 'Installing Windows-compatible STX packages' $bun @('add', '--no-save', '--exact', "@stacksjs/stx@$stxVersion", "@stacksjs/components@$stxVersion", "bun-plugin-stx@$stxVersion")
+  foreach ($package in @('@stacksjs/stx', '@stacksjs/components', 'bun-plugin-stx')) {
+    $manifest = Get-Content -LiteralPath "node_modules/$package/package.json" -Raw | ConvertFrom-Json
+    if ($manifest.version -ne $stxVersion) { throw "Expected $package version $stxVersion, found $($manifest.version)." }
+    Write-SetupLog "$package $($manifest.version)"
+  }
   Run-Step 'Preparing the local, account-free game page' $bun @('scripts/prepare-local-game.ts')
   # Invoke Bun directly. Git Bash and the POSIX buddy wrapper are unnecessary
   # on Windows and can fail on CRLF checkouts or argument/path conversion.
   Run-Step 'Importing original assets' $bun @('scripts/import-assets.ts')
-  # Buddy delegates the default views build to this same STX command.
-  # Invoke it directly to avoid the nested framework process on Windows and
-  # retain the actual compiler output. Use the already locked local package.
-  Run-Step 'Compiling views' $bun @('x', '--no-install', '--bun', '@stacksjs/stx', 'build', '--pages', 'resources/views', '--out', 'dist')
+  # Only build the offline routes; do not compile the public/authenticated site.
+  # Use the installed CLI directly, not bunx (which may select the old lock).
+  Run-Step 'Compiling offline game' $bun @('node_modules/@stacksjs/stx/dist/cli.js', 'build', '--pages', 'resources/views-local', '--out', 'dist-mod', '--domain', 'http://127.0.0.1:3450', '--no-sitemap', '--no-cache')
+  $gamePage = @('dist-mod/local-game/index.html', 'dist-mod/local-game.html') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+  if (-not $gamePage) { throw 'The compiler did not produce the local game page.' }
+  $html = Get-Content -LiteralPath $gamePage -Raw
+  if ($html -notmatch 'island-map' -or $html -notmatch 'Settlers III Remake') { throw 'The compiled local game page is incomplete.' }
+  Write-SetupLog "Verified compiled game page: $gamePage"
   $desktop = [Environment]::GetFolderPath('Desktop')
   $shell = New-Object -ComObject WScript.Shell
   $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Settlers III Mod.lnk'))

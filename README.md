@@ -45,9 +45,11 @@ outcome survive save/reload. Leave the seed empty for a random map.
 On Windows, download and double-click [Setup-Mod.bat](Setup-Mod.bat).
 It installs Git and Bun if needed through Windows Package Manager, clones or
 fast-forwards this fork's main branch under `%LOCALAPPDATA%\SettlersIII-Mod`,
-imports assets locally, builds the views, and creates a **Settlers III Mod**
-desktop shortcut. The shortcut starts the local views server on port 3450 and
-opens the generated local-game page in your browser. Internet access is needed
+imports assets locally, installs the matching STX 0.2.974 packages for the
+Windows build without rewriting the tracked dependency lock, compiles only the
+local game and credits into `dist-mod`, and creates a **Settlers III Mod** desktop
+shortcut. The shortcut serves that static build on loopback port 3450 and opens
+the generated local-game page in your browser. Internet access is needed
 for initial installation; original assets are not redistributed. Keep the same
 browser profile and local URL to preserve progression. The setup is not a native
 Windows executable and the local game page is generated only in the local

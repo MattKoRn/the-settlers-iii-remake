@@ -13,11 +13,10 @@ function Test-Game {
 try {
   . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
   Update-ModPath
-  if (-not (Test-Path -LiteralPath 'resources/views/local-game.stx')) { throw 'Run Setup-Mod.bat first.' }
+  if (-not ((Test-Path -LiteralPath 'dist-mod/local-game/index.html') -or (Test-Path -LiteralPath 'dist-mod/local-game.html'))) { throw 'Run Setup-Mod.bat first.' }
   if (-not (Test-Game)) {
     $bun = (Get-Command bun.exe -CommandType Application -ErrorAction Stop).Source
-    $buddy = Get-ModBuddyEntry
-    $server = Start-Process -FilePath $bun -ArgumentList @($buddy, 'serve', '--port', '3450') -WorkingDirectory $root -PassThru
+    $server = Start-Process -FilePath $bun -ArgumentList @('scripts/serve-local-game.ts') -WorkingDirectory $root -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     while (-not (Test-Game)) {
       if ($server.HasExited) { throw "The game server exited (exit code $($server.ExitCode)). Check the server console." }

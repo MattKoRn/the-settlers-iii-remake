@@ -202,3 +202,4 @@ docs/erd.md
 
 # Generated only by the local mod installer (not deployed).
 /resources/views/local-game.stx
+/resources/views-local/
