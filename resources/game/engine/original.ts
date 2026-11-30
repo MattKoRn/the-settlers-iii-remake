@@ -29,11 +29,11 @@ const LANDSCAPE: Record<string, number[]> = {
 const HEIGHT_SCALE = 127 / 225
 const RESOURCES = ['fish', 'coal', 'ironore', 'goldore', 'gems', 'sulfur']
 const ROMAN = 0, FREE_CHOICE = 255
-const supportedOriginalCivilization = (civilization: number): boolean => civilization === ROMAN || civilization === FREE_CHOICE
+const supportedOriginalCivilization = (civilization: number, fixed = ROMAN): boolean => civilization === fixed || civilization === FREE_CHOICE
 
 /** Roman v1 presentation slots keep source indices after unsupported players are omitted. */
-export function originalPlayerSlots(players: OriginalMapInput['players']): number[] {
-  const slots = players.filter(player => supportedOriginalCivilization(player.civilization)).map(player => player.index)
+export function originalPlayerSlots(players: OriginalMapInput['players'], fixed = ROMAN): number[] {
+  const slots = players.filter(player => supportedOriginalCivilization(player.civilization, fixed)).map(player => player.index)
   if (slots.some(slot => !Number.isInteger(slot) || slot < 0 || slot >= 32) || new Set(slots).size !== slots.length) throw new Error('Invalid original player slots')
   return slots
 }
@@ -54,7 +54,9 @@ const SOLDIERS: Record<string, [string, number]> = {
   BOWMAN_L1: ['bowman', 1], BOWMAN_L2: ['bowman', 2], BOWMAN_L3: ['bowman', 3],
 }
 const GOLD_BUILDINGS: Record<string, string> = { TOWER_BIG: 'large-tower', LOOKOUT_TOWER: 'lookout-tower', BARRACK: 'barracks', LIVINGHOUSE_BIG: 'large-residence', HOSPITAL: 'healers-hut', WINEGROWER: 'winery', CHARCOAL_BURNER: 'charcoal-maker', TEMPLE: 'small-temple', BIG_TEMPLE: 'large-temple' }
-const GOLD_PROFESSIONS: Record<string, string> = { HEALER: 'healer', THIEF: 'thief', MAGE: 'priest', WINEGROWER: 'winegrower', CHARCOAL_BURNER: 'charcoal-burner' }
+const GOLD_PROFESSIONS: Record<string, string> = { HEALER: 'healer', THIEF: 'thief', MAGE: 'priest', WINEGROWER: 'winegrower', CHARCOAL_BURNER: 'charcoal-burner', BREWER: 'brewer', DISTILLER: 'distiller', Reisbauer: 'rice-farmer', BEEKEEPER: 'beekeeper', Metwinzer: 'mead-brewer', Alchemist: 'alchemist' }
+const FACTION_BUILDINGS: Record<string, string> = { Brauerei: 'brewery', GEMSMINE: 'gem-mine', Reisfarm: 'rice-farm', Destille: 'distillery', SULFURMINE: 'sulfur-mine', SULFURMINE_AMAZON: 'sulfur-mine', BEEKEEPING: 'beekeeper', Metwinzerei: 'mead-brewery', Labortorium: 'alchemist', kleine_Pagode: 'small-temple', grosse_Pagode: 'large-temple', kleiner_Tempel: 'small-temple', grosser_Tempel: 'large-temple' }
+const GOLD_GOODS: Record<string, string> = { WINE: 'wine', KEG: 'keg', GEMS: 'gems', RICE: 'rice', Reisschnaps: 'liquor', SULFUR: 'sulfur', HONEY: 'honey', Met: 'mead' }
 const GARRISON: Record<string, string> = { sword: 'swordsman', archer: 'bowman', spear: 'pikeman' }
 const GOODS: Record<string, string> = {
   PLANK: 'plank', STONE: 'stone', TRUNK: 'log', BREAD: 'bread', COAL: 'coal', GOLDORE: 'goldore', IRONORE: 'ironore', FISH: 'fish', CROP: 'grain', GOLD: 'gold', IRON: 'iron',
@@ -68,7 +70,9 @@ export class OriginalLandscapeError extends Error {
 
 export interface OriginalWorld { map: MapState, players: PlayerSetup[], piles: ScenarioPile[], diagnostics: Record<string, number> }
 
-export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, extendedRoman = false): OriginalWorld {
+export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, extendedGold = false, fixed = ROMAN): OriginalWorld {
+  const civilization = (['roman', 'egyptian', 'asian', 'amazon'] as const)[fixed]
+  if (!civilization || (fixed !== ROMAN && (!extendedGold || rules.id !== `${civilization}-engineering`))) throw new Error('Original map civilization and rules do not match.')
   const size = input.area.size, map = emptyMap(size, size), diagnostics: Record<string, number> = {}
   const note = (key: string, n = 1): void => { diagnostics[key] = (diagnostics[key] ?? 0) + n }
   const terrain = new Map<number, number>()
@@ -105,13 +109,13 @@ export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, 
   }
   const players: PlayerSetup[] = [], numbering = new Map<number, number>()
   for (const p of input.players) {
-    if (!supportedOriginalCivilization(p.civilization)) { note(`player ${p.index} civilization ${p.civilization} not implemented`); continue }
+    if (!supportedOriginalCivilization(p.civilization, fixed)) { note(`player ${p.index} civilization ${p.civilization} not implemented`); continue }
     numbering.set(p.index, players.length + 1)
-    players.push({ name: p.name || `Player ${players.length + 1}`, civilization: 'roman', start: { x: p.startX, y: p.startY }, scenario: { buildings: [], settlers: [] } })
+    players.push({ name: p.name || `Player ${players.length + 1}`, civilization, start: { x: p.startX, y: p.startY }, scenario: { buildings: [], settlers: [] } })
   }
   const scenarioOf = (player: number): PlayerScenario | null => { const n = numbering.get(player); return n ? players[n - 1]!.scenario! : null }
   for (const b of input.buildings) {
-    const s = scenarioOf(b.player), type = BUILDINGS[b.referenceName ?? ''] ?? (extendedRoman ? GOLD_BUILDINGS[b.referenceName ?? ''] : undefined)
+    const s = scenarioOf(b.player), type = BUILDINGS[b.referenceName ?? ''] ?? (extendedGold ? GOLD_BUILDINGS[b.referenceName ?? ''] ?? FACTION_BUILDINGS[b.referenceName ?? ''] : undefined)
     if (!s) { note('buildings of unsupported players'); continue }
     if (!type || !rules.buildings.some(r => r.id === type)) { note(`building ${b.referenceName} not in the ${rules.id} profile`); continue }
     s.buildings.push({ type, x: b.x, y: b.y })
@@ -125,15 +129,15 @@ export function worldFromOriginal(rules: RulesProfile, input: OriginalMapInput, 
   }
   for (const settler of input.settlers) {
     const s = scenarioOf(settler.player), soldier = SOLDIERS[settler.referenceName ?? '']
-    const profession = soldier && rules.military && rules.professions.some(p => p.id === soldier[0] && p.soldier) ? soldier[0] : PROFESSIONS[settler.referenceName ?? ''] ?? (extendedRoman ? GOLD_PROFESSIONS[settler.referenceName ?? ''] : undefined)
+    const profession = soldier && rules.military && rules.professions.some(p => p.id === soldier[0] && p.soldier) ? soldier[0] : PROFESSIONS[settler.referenceName ?? ''] ?? (extendedGold ? GOLD_PROFESSIONS[settler.referenceName ?? ''] : undefined)
     if (!s) { note('settlers of unsupported players'); continue }
-    if (!profession || (extendedRoman && !rules.professions.some(p => p.id === profession))) { note(`settler ${settler.referenceName} not represented`); continue }
+    if (!profession || (extendedGold && !rules.professions.some(p => p.id === profession))) { note(`settler ${settler.referenceName} not represented`); continue }
     s.settlers.push({ profession, x: settler.x, y: settler.y, ...(soldier && profession === soldier[0] ? { rank: soldier[1] } : {}) })
   }
   // Map piles belong to whoever owns their tile once the scenario's buildings stand.
   const piles: ScenarioPile[] = []
   for (const stack of input.stacks) {
-    const good = GOODS[stack.referenceName ?? ''] ?? (extendedRoman && stack.referenceName === 'WINE' ? 'wine' : undefined)
+    const good = GOODS[stack.referenceName ?? ''] ?? (extendedGold ? GOLD_GOODS[stack.referenceName ?? ''] : undefined)
     if (!good || !rules.goods.includes(good)) { note(`pile ${stack.referenceName} not in the ${rules.id} profile`); continue }
     piles.push({ good, x: stack.x, y: stack.y, amount: stack.amount })
   }

@@ -51,8 +51,7 @@ on fixed drives, then imports its original graphics, selected sounds and maps
 locally using Gold Edition numbering instead of the demo mapping. Additional
 installed MAP files are converted when the decoder supports them, and a local
 `maps/gold-catalog.json` records source hashes, failures and diagnostic counts.
-The new-game menu includes an experimental original-map sandbox for Roman or
-free-choice maps with one to four players. Unsupported starts are refused;
+The new-game menu includes an experimental original-map sandbox for single-civilization maps (Romans, Egyptians, Asians or Amazons) with one to four players. Unsupported starts are refused;
 original scripts and teams are not executed. An opt-in experimental objective
 mode translates compatible decoded victory goals and rejects unsupported
 or empty goal sets rather than awarding partial campaign victory. The local Gold map

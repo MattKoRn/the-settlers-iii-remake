@@ -11,7 +11,7 @@ import type { Checkpoints } from './checkpoint'
 import { createCheckpoints } from './checkpoint'
 import type { EconomicAI } from './engine'
 import { AMAZON_ENGINEERING, createSession, DEFAULT_START, economicAI, findBuildingSite, findStart, generateMap, observe, PUBLISHED_RULES, restore, ROMAN_ENGINEERING, save, SaveError, statistics, stepAI, surveyedMineForecast, worldFromOriginal } from './engine'
-import { loadGoldMapCatalog, loadOriginalMap } from './maps'
+import { loadGoldMapCatalog, loadOriginalMap, originalMapFaction } from './maps'
 import type { GoldMapEntry } from './maps'
 import { createRenderer } from './renderer'
 import { XBRZ_PREFERENCE } from './xbrz-filter'
@@ -214,7 +214,7 @@ export type Snapshot = ReturnType<typeof snapshot>
 export type Game = ReturnType<typeof mountGame>
 
 export type Landscape = 'generated' | 'tutorial' | 'rival' | 'amazons'
-export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-objectives-v1:') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-v1:') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
+export const mapName = (session: Session | null): string => session?.identity.content.id.startsWith('gold-map-objectives-') ? 'Experimental original objectives' : session?.identity.content.id.startsWith('gold-map-sandbox-') ? 'Original Gold map sandbox' : session?.identity.content.id.startsWith('demo:') ? 'Original tutorial map' : session?.identity.content.id.startsWith('rival') ? 'Computer rival' : session?.identity.content.id.startsWith('duel') ? 'Online duel' : 'Generated landscape'
 
 function generatedSeed(session: Session): number | null {
   const { id, digest } = session.identity.content
@@ -931,13 +931,16 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
       emit()
     },
     async restartGoldMap(assetId: string, requestedSeed?: number, objectives = false) {
-      if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.includes('roman')) throw new Error('Original map sandbox is not ready.')
+      if (!ready || !assetsReady || disposed || link || options.guest || !goldFactions.length) throw new Error('Original map sandbox is not ready.')
       const entry = goldMaps.find(map => map.asset === assetId)
       if (!entry) throw new Error('Choose a converted original map.')
       const asset = await loadOriginalMap(assetId)
       if (disposed) return
       if (asset.source.sha256 !== entry.sha256 || asset.source.path !== entry.path) throw new Error('Original map catalog and data do not match. Re-import the assets.')
       const seed = requestedSeed === undefined ? Number.parseInt(entry.sha256.slice(0, 8), 16) : validateMapSeed(requestedSeed)
+      const faction = originalMapFaction(asset.input.players.map(player => player.civilization))
+      if (!faction) throw new Error('Mixed-civilization maps are not ready.')
+      if (!goldFactions.includes(faction)) throw new Error(`Original ${faction} graphics are not available. Re-import the Gold Edition assets.`)
       const result = createOriginalSandbox(asset, seed, objectives)
       adopt(result.session); setupOpen = false; speed = 1
       report(`${objectives ? 'Experimental translated objectives' : 'Original map sandbox'}: ${entry.path}. ${result.warnings} conversion diagnostics; original scripts and teams are not active.`)

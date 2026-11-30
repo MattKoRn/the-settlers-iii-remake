@@ -1,12 +1,22 @@
 import type { OriginalMapInput } from './engine'
 import type { OriginalVictory } from './engine/mission'
+import type { GoldFaction } from './new-game'
 
 export interface GoldMapEntry { path: string, sha256: string, asset: string | null, size?: number, singlePlayer?: boolean, civilizations?: number[], diagnostics?: number, unsupportedParts?: number, error?: string }
 
-/** Old local catalogs omit civilization metadata; they remain selectable and
- * must pass the full startup check. New catalogs can filter unsupported maps. */
+/** A single session still has a single rules profile. All fixed civilization
+ * slots must agree; free-choice slots adopt that faction (all-free defaults Roman).
+ * Catalogs predating civilization metadata still pass the full startup check. */
+export function originalMapFaction(civilizations?: readonly number[]): GoldFaction | null {
+  if (civilizations === undefined) return 'roman'
+  if (civilizations.length < 1 || civilizations.length > 4 || civilizations.some(civ => ![0, 1, 2, 3, 255].includes(civ))) return null
+  const fixed = [...new Set(civilizations.filter(civ => civ !== 255))]
+  if (fixed.length > 1) return null
+  return (['roman', 'egyptian', 'asian', 'amazon'] as const)[fixed[0] ?? 0] ?? null
+}
+
 export function sandboxCandidate(entry: GoldMapEntry): boolean {
-  return entry.asset !== null && (!entry.civilizations || (entry.civilizations.length >= 1 && entry.civilizations.length <= 4 && entry.civilizations.every(civ => civ === 0 || civ === 255)))
+  return entry.asset !== null && originalMapFaction(entry.civilizations) !== null
 }
 
 const validMapAsset = (name: string): boolean => name === 't1' || /^gold-[1-9]\d*-[a-f0-9]{16}$/.test(name)
@@ -50,7 +60,7 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
   const size = raw?.size
   if (raw?.version !== 1 || !Number.isInteger(size) || size < 8 || size > 1024 || typeof raw.source?.path !== 'string' || typeof raw.source?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(raw.source.sha256)) throw new Error('The original map file is invalid.')
   const decode = (text: unknown): Uint8Array => {
-    if (typeof text !== 'string') throw new Error('The original map file is invalid.')
+    if (typeof text !== 'string' || text.length !== 4 * Math.ceil(size * size / 3)) throw new Error('The original map file is invalid.')
     const binary = atob(text), bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
     if (bytes.length !== size * size) throw new Error('The original map file is damaged.')

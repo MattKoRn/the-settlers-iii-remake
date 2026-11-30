@@ -3,6 +3,7 @@ import { AMAZON_ENGINEERING, ASIAN_ENGINEERING, EGYPTIAN_ENGINEERING, ROMAN_ENGI
 import { validateMapSeed } from './setup'
 import { missionFromVictory, originalPlayerSlots, worldFromOriginal } from './engine'
 import type { OriginalMapAsset } from './maps'
+import { originalMapFaction } from './maps'
 
 export const GOLD_FACTIONS = {
   roman: { name: 'Romans', profile: ROMAN_ENGINEERING },
@@ -75,29 +76,33 @@ export function startGoldGame(setup: GoldGameSetup, random: () => number = Math.
 }
 
 /** Experimental original-map sandbox: never drop unsupported players silently.
- * Uses the Roman engineering rules and no original mission script. */
+ * Uses one matching civilization engineering profile, never the original mission script. */
 export function createOriginalSandbox(asset: OriginalMapAsset, seed: number, objectives = false): { session: Session, warnings: number } {
   validateMapSeed(seed)
   const input = asset.input
-  if (!input.players.length || input.players.length > 4 || input.players.some(player => player.civilization !== 0 && player.civilization !== 255))
-    throw new Error('This sandbox supports one to four Roman or free-choice players only. Mixed-civilization maps are not ready.')
-  const slots = originalPlayerSlots(input.players)
-  const world = worldFromOriginal(ROMAN_ENGINEERING, input, true)
+  const faction = originalMapFaction(input.players.map(player => player.civilization))
+  if (!faction) throw new Error('This sandbox supports one to four players of a single civilization or free choice. Mixed-civilization maps are not ready.')
+  const fixed = ['roman', 'egyptian', 'asian', 'amazon'].indexOf(faction)
+  const profile = GOLD_FACTIONS[faction].profile
+  const slots = originalPlayerSlots(input.players, fixed)
+  const world = worldFromOriginal(profile, input, true, fixed)
   const players: PlayerSetup[] = world.players.map((player, index) => ({ ...player, controller: index ? 'computer' : 'human' }))
   let mission: MissionDefinition | undefined
   if (objectives) {
     if (!asset.victory) throw new Error('No decoded victory records are available for this map. Choose sandbox mode instead.')
     // Numeric IDs follow the pinned original stack enumeration.
-    const goods = ['', 'plank', 'stone', 'log', 'bread', 'coal', 'goldore', 'ironore', 'fish', 'grain', 'gold', 'iron', 'shovel', 'hammer', 'axe', 'pickaxe', 'saw', 'fishingrod', 'sword', 'bow', 'spear', 'wine', 'flour', 'pig', 'meat', 'sulfur', 'water', 'rice', 'gems', '', '', '', 'scythe']
+    const goods = ['', 'plank', 'stone', 'log', 'bread', 'coal', 'goldore', 'ironore', 'fish', 'grain', 'gold', 'iron', 'shovel', 'hammer', 'axe', 'pickaxe', 'saw', 'fishingrod', 'sword', 'bow', 'spear', 'wine', 'flour', 'pig', 'meat', 'sulfur', 'water', 'rice', 'gems', 'keg', '', '', 'scythe', 'liquor', 'mead', 'honey']
     const translated = missionFromVictory(asset.victory, 1, new Map(slots.map((slot, index) => [slot, index + 1])), code => {
       const good = goods[code]
-      return good && ROMAN_ENGINEERING.goods.includes(good) ? good : null
+      return good && profile.goods.includes(good) ? good : null
     })
     if (translated.unsupported.length || !translated.definition.objectives.length) throw new Error('Original objectives are not fully translatable: ' + (translated.unsupported.join('; ') || 'no supported goals') + '. Choose sandbox mode instead.')
     mission = translated.definition
   }
-  const session = createSession({ rules: ROMAN_ENGINEERING, map: world.map, seed, players, piles: world.piles, ...(mission ? { mission } : {}),
-    content: { id: `gold-map-${objectives ? 'objectives' : 'sandbox'}-v1:${slots.join('-')}`, digest: asset.source.sha256 } })
+  const mode = objectives ? 'objectives' : 'sandbox'
+  const id = faction === 'roman' ? `gold-map-${mode}-v1:${slots.join('-')}` : `gold-map-${mode}-v2:${faction}:${slots.join('-')}`
+  const session = createSession({ rules: profile, map: world.map, seed, players, piles: world.piles, ...(mission ? { mission } : {}),
+    content: { id, digest: asset.source.sha256 } })
   if (Object.keys(session.skipped).length || players.some((_, index) => ![...session.state.buildings.values()].some(b => b.owner === index + 1))) {
     session.dispose()
     throw new Error('This original map has starting entities that cannot be placed by the current engine. The previous settlement has not been replaced.')

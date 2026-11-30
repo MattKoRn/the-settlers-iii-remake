@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { availableGoldFactions, createGoldGame, createOriginalSandbox, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
-import { readOriginalVictory } from '../../resources/game/maps'
+import { originalMapFaction, readOriginalVictory } from '../../resources/game/maps'
 import { PUBLISHED_RULES, restore, save } from '../../resources/game/engine'
 
 test('GOG civilization options require original art and the edition marker', () => {
@@ -102,4 +102,21 @@ test('objective mode refuses malformed or partly unsupported goals', () => {
   victory.survive.enabled = true
   expect(() => createOriginalSandbox({ ...originalFixture(), victory }, 2, true)).toThrow('not fully translatable')
   expect(() => createOriginalSandbox(originalFixture(), 2, true)).toThrow('No decoded victory')
+})
+
+test('homogeneous Egyptian, Asian and Amazon original maps select their own profiles and restore', () => {
+  for (const [id, faction] of [[1, 'egyptian'], [2, 'asian'], [3, 'amazon']] as const) {
+    const asset = originalFixture()
+    asset.input.players[0]!.civilization = id
+    expect(originalMapFaction(asset.input.players.map(player => player.civilization))).toBe(faction)
+    const { session } = createOriginalSandbox(asset, 2)
+    expect(session.rules.id).toBe(GOLD_FACTIONS[faction].profile.id)
+    expect(session.state.players.map(player => player.civilization)).toEqual([faction, faction])
+    expect(session.identity.content.id).toBe(`gold-map-sandbox-v2:${faction}:2-5`)
+    const copy = restore(JSON.parse(JSON.stringify(save(session))), PUBLISHED_RULES)
+    expect(copy.checksum()).toBe(session.checksum())
+    copy.dispose(); session.dispose()
+  }
+  expect(originalMapFaction([0, 1])).toBeNull()
+  expect(originalMapFaction([255, 255])).toBe('roman')
 })

@@ -9,7 +9,7 @@ import { chooseMenu, initialMenu, LABELS, menuImage, MENUS, openMenu } from '../
 import type { Game, MountOptions } from '../game/controller'
 import { parseMapSeed } from '../game/setup'
 import { GOLD_FACTIONS, GOLD_SIZES } from '../game/new-game'
-import { sandboxCandidate } from '../game/maps'
+import { originalMapFaction, sandboxCandidate } from '../game/maps'
 import type { GoldFaction, GoldSize } from '../game/new-game'
 import { goodIcon, goodName } from '../game/good-icons'
 import { matchLink, showMatch } from '../game/multiplayer'
@@ -66,7 +66,7 @@ const goldOpponents = state(1)
 const goldBusy = state(false)
 const goldMap = state('')
 const goldObjectives = state(false)
-const goldMapChoices = derived(() => view().goldMaps.filter(sandboxCandidate))
+const goldMapChoices = derived(() => view().goldMaps.filter(entry => sandboxCandidate(entry) && view().goldFactions.includes(originalMapFaction(entry.civilizations)!)))
 const goldChoices = derived(() => view().goldFactions)
 function openRestart(): void {
   if (confirmRestart()) { closeRestart(); return }
@@ -242,13 +242,13 @@ onDestroy(() => game?.dispose())
           <p :if="!view().newGameRequired">This replaces the settlement saved on this device. {{ view().prototypeKept ? 'Your Riverlands prototype save stays untouched.' : '' }}</p>
           <div :if="goldChoices().length" class="gold-setup">
             <p>Original GOG graphics detected. Choose a generated game or an experimental imported-map sandbox.</p>
-            <fieldset :if="goldChoices().includes('roman') && goldMapChoices().length">
+            <fieldset :if="goldMapChoices().length">
               <legend>Map source</legend>
               <select x-model="goldMap" aria-label="Original map sandbox" class="w-full bg-transparent border border-white/20 rounded px-2 py-2">
                 <option value="">Generated map</option>
                 <option :for="entry in goldMapChoices()" :value="entry.asset">{{ entry.path }} ({{ entry.size }} × {{ entry.size }})</option>
               </select>
-              <p class="guide-note">Experimental: only Roman/free-choice maps with up to four players can start. Original scripts and teams are not executed. Unsupported starts are refused.</p>
+              <p class="guide-note">Experimental: maps with up to four players of a single civilization can start. Free-choice slots use that civilization (all-free defaults to Roman). Original scripts and teams are not executed. Unsupported starts are refused.</p>
             </fieldset>
             <fieldset :if="goldMap()"><legend>Imported map mode</legend><div class="flex flex-wrap gap-2"><button type="button" class="quiet-button" :aria-pressed="!goldObjectives()" @click="goldObjectives.set(false)">Free sandbox</button><button type="button" class="quiet-button" :aria-pressed="goldObjectives()" @click="goldObjectives.set(true)">Translated objectives (experimental)</button></div><p class="guide-note">Objective mode accepts only fully supported decoded goals; it is not the original campaign script. If refused, try free sandbox.</p></fieldset>
             <p :if="view().goldMaps.length" class="guide-note">{{ goldMapChoices().length }} sandbox candidates out of {{ view().goldMaps.length }} installed maps. Other maps require more engine support.</p>
