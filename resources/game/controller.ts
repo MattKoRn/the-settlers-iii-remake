@@ -812,7 +812,7 @@ export function mountGame(canvas: HTMLCanvasElement, update: (value: Snapshot) =
         const deadline = performance.now() + 8
         let completed = 0
         do {
-          for (const c of computers) stepAI(session, c.ai, c.sequence)
+          for (const c of computers) stepAI(session, c.ai, c.sequence, ((c.ai.player - 1) * 17) % c.ai.interval)
           if (progress?.view.autoPlay && ownAI && session.state.tick >= manualUntilTick) {
             const sequence = { next: seq }
             stepAI(session, ownAI, sequence); seq = sequence.next

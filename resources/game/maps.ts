@@ -51,6 +51,28 @@ export function readOriginalVictory(value: unknown): OriginalVictory | undefined
   }
 }
 
+/** Validate record sizes and the original binary field ranges before a world is
+ * constructed. In particular garrison nibbles must never create unbounded loops. */
+export function readOriginalMapRecords(raw: Record<string, unknown>, size: number): Pick<OriginalMapInput, 'players' | 'settlers' | 'buildings' | 'stacks'> {
+  const invalid = (): never => { throw new Error('The original map records are invalid. Re-import the original assets.') }
+  const integer = (value: unknown, max: number): boolean => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max
+  const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : invalid()
+  const list = (value: unknown, max = 100000): Record<string, unknown>[] => Array.isArray(value) && value.length <= max ? value.map(object) : invalid()
+  const position = (row: Record<string, unknown>): boolean => integer(row.x, size - 1) && integer(row.y, size - 1)
+  const name = (value: unknown): boolean => value === null || typeof value === 'string' && value.length <= 128
+  const players = list(raw.players, 20), settlers = list(raw.settlers), buildings = list(raw.buildings), stacks = list(raw.stacks)
+  if (!players.length || players.some(row => !integer(row.index, 31) || !integer(row.civilization, 255) || !integer(row.startX, size - 1) || !integer(row.startY, size - 1) || typeof row.name !== 'string' || row.name.length > 128) || new Set(players.map(row => row.index)).size !== players.length) invalid()
+  if ([...settlers, ...buildings].some(row => !position(row) || !integer(row.player, 255) || !name(row.referenceName))) invalid()
+  if (stacks.some(row => !position(row) || !name(row.referenceName) || !integer(row.amount, 255))) invalid()
+  let people = settlers.length
+  for (const row of buildings) if (row.soldiers !== undefined) for (const [key, count] of Object.entries(object(row.soldiers))) {
+    if (!/^(sword|archer|spear)[1-3]$/.test(key) || !integer(count, 15)) invalid()
+    people += count as number
+    if (people > 100000) invalid()
+  }
+  return { players, settlers, buildings, stacks } as unknown as Pick<OriginalMapInput, 'players' | 'settlers' | 'buildings' | 'stacks'>
+}
+
 /** Loads a converted original map. The file is local converted media, still validated before use. */
 export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
   if (!validMapAsset(name)) throw new Error('Invalid original map asset identifier.')
@@ -66,7 +88,7 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
     if (bytes.length !== size * size) throw new Error('The original map file is damaged.')
     return bytes
   }
-  const list = <T>(value: unknown): T[] => { if (!Array.isArray(value) || value.length > 100_000) throw new Error('The original map file is invalid.'); return value as T[] }
+  const records = readOriginalMapRecords(raw, size)
   const layers = raw.layers ?? {}
   const victory = readOriginalVictory(raw.originalMission?.victory)
   return {
@@ -74,7 +96,7 @@ export async function loadOriginalMap(name: string): Promise<OriginalMapAsset> {
     ...(victory ? { victory } : {}),
     input: {
       area: { size, elevation: decode(layers.elevation), landscape: decode(layers.landscape), objects: decode(layers.objects), resourceType: decode(layers.resourceType), resourceAmount: decode(layers.resourceAmount) },
-      players: list(raw.players), settlers: list(raw.settlers), buildings: list(raw.buildings), stacks: list(raw.stacks),
+      ...records,
     },
   }
 }

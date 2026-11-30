@@ -11,7 +11,7 @@ try {
   const samples: number[] = [], start = performance.now()
   for (let i = 0; i < ticks; i++) {
     const at = performance.now()
-    for (const { ai, seq } of ais) stepAI(s, ai, seq)
+    for (const { ai, seq } of ais) stepAI(s, ai, seq, ((ai.player - 1) * 17) % ai.interval)
     s.advance(1)
     samples.push(performance.now() - at)
   }

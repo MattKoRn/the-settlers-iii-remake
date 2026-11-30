@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { availableGoldFactions, createGoldGame, createOriginalSandbox, GOLD_FACTIONS, goldElimination, startGoldGame } from '../../resources/game/new-game'
-import { originalMapFaction, readOriginalVictory } from '../../resources/game/maps'
+import { originalMapFaction, readOriginalMapRecords, readOriginalVictory } from '../../resources/game/maps'
 import { PUBLISHED_RULES, restore, save } from '../../resources/game/engine'
 
 test('GOG civilization options require original art and the edition marker', () => {
@@ -119,4 +119,11 @@ test('homogeneous Egyptian, Asian and Amazon original maps select their own prof
   }
   expect(originalMapFaction([0, 1])).toBeNull()
   expect(originalMapFaction([255, 255])).toBe('roman')
+})
+
+test('map record validation refuses malformed garrisons and out-of-range positions', () => {
+  const input = originalFixture().input
+  expect(readOriginalMapRecords(input, 96).players).toEqual(input.players)
+  expect(() => readOriginalMapRecords({ ...input, buildings: [{ player: 2, referenceName: 'TOWER', x: 24, y: 24, soldiers: { sword1: 1000000 } }] }, 96)).toThrow('records are invalid')
+  expect(() => readOriginalMapRecords({ ...input, settlers: [{ player: 2, referenceName: 'BEARER', x: 96, y: 24 }] }, 96)).toThrow('records are invalid')
 })

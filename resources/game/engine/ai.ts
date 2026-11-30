@@ -604,8 +604,8 @@ function placeNear(o: Observation, type: string, anchors: Point[]): Point | null
 }
 
 /** Runs a computer player's decisions on its cadence by enqueuing ordinary commands for the current tick. */
-export function stepAI(session: Session, ai: EconomicAI, sequence: { next: number }): void {
-  if (session.state.tick % ai.interval !== 0 || session.state.mission?.outcome[ai.player] === 'lost' || session.state.mission?.outcome[ai.player] === 'won') return
+export function stepAI(session: Session, ai: EconomicAI, sequence: { next: number }, phase = 0): void {
+  if (session.state.tick % ai.interval !== phase || session.state.mission?.outcome[ai.player] === 'lost' || session.state.mission?.outcome[ai.player] === 'won') return
   for (const order of ai.decide(observe(session, ai.player))) {
     const rejected = session.enqueue({ ...order, tick: session.state.tick, player: ai.player, seq: sequence.next++ })
     if (rejected) { ai.results.push(rejected); if (ai.results.length > 256) ai.results.shift() }

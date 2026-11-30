@@ -48,9 +48,10 @@ export interface ProgressView {
   manualOverride: boolean
   banked: number
   nextDropSeconds: number
+  nextOfflineSeconds: number
   error: string
 }
-export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, error: '' })
+export const emptyProgress = (): ProgressView => ({ enabled: false, levels: {}, offline: null, chat: [], open: false, autoPlay: false, autoCamera: false, battle: false, manualOverride: false, banked: 0, nextDropSeconds: DROP_SECONDS, nextOfflineSeconds: DROP_SECONDS, error: '' })
 
 /** bijective base-26 suffixes after T; no fixed suffix table or floating point conversion of bigint. */
 export function formatNumber(value: number | bigint | string | null | undefined): string {
@@ -90,8 +91,8 @@ function cleanLevels(raw: unknown, cap = true): Levels {
   for (const item of UPGRADES) {
     const value = (raw as Record<string, unknown>)[item.id]
     if (typeof value !== 'string' || !/^\d+$/.test(value)) continue
-    const n = BigInt(value)
-    result[item.id] = (cap && item.cap !== null && n > BigInt(item.cap) ? BigInt(item.cap) : n).toString()
+    const digits = value.replace(/^0+/, '') || '0'
+    result[item.id] = cap && item.cap !== null && (digits.length > String(item.cap).length || Number(digits) > item.cap) ? String(item.cap) : digits
   }
   return result
 }
@@ -113,6 +114,7 @@ export class Progression {
       this.stored = raw
       if (!raw) { this.save(now); return }
       const p = JSON.parse(raw) as Partial<Stored>
+      if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Invalid permanent profile')
       this.view.levels = cleanLevels(p.levels)
       this.view.chat = Array.isArray(p.chat) ? p.chat.filter((x): x is string => typeof x === 'string').slice(-100) : []
       this.view.autoPlay = p.autoPlay === true; this.view.autoCamera = p.autoCamera === true
@@ -127,7 +129,7 @@ export class Progression {
   }
 
   snapshot(): ProgressView {
-    return { ...this.view, banked: Math.floor(this.active / DROP_SECONDS), nextDropSeconds: Math.ceil(DROP_SECONDS - this.active % DROP_SECONDS), levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
+    return { ...this.view, banked: Math.floor(this.active / DROP_SECONDS), nextDropSeconds: Math.ceil(DROP_SECONDS - this.active % DROP_SECONDS), nextOfflineSeconds: Math.ceil(DROP_SECONDS - this.offlineRemainder), levels: { ...this.view.levels }, chat: [...this.view.chat], offline: this.view.offline ? { seconds: this.view.offline.seconds, drops: { ...this.view.offline.drops } } : null }
   }
   save(now = Date.now()): void {
     this.seen = Math.max(this.seen, now)
@@ -181,11 +183,13 @@ export class Progression {
     this.view.levels[u.id] = (previous + gained).toString()
     drops[u.id] = (level(drops, u.id) + gained).toString()
   }
-  private roll(drops: Levels): void {
-    const choices = this.eligible()
+  private roll(drops: Levels, choices = this.eligible()): void {
     const sample = this.rng()
     const item = choices[Math.max(0, Math.min(choices.length - 1, Math.floor((Number.isFinite(sample) ? sample : 0) * choices.length)))]
-    if (item) this.award(item, 1n, drops)
+    if (item) {
+      this.award(item, 1n, drops)
+      if (item.cap !== null && level(this.view.levels, item.id) >= BigInt(item.cap)) choices.splice(choices.indexOf(item), 1)
+    }
   }
   private announce(drops: Levels, source: string): void {
     for (const u of UPGRADES) if (drops[u.id]) this.view.chat.push('[Upgrade drop · ' + source + '] ' + u.sub + ' / ' + u.name + ' +' + formatNumber(drops[u.id]) + ' → Lv ' + formatNumber(this.view.levels[u.id]))
@@ -221,7 +225,8 @@ export class Progression {
         count -= Number(level(drops, u.id) - before)
       }
     }
-    for (let i = 0; i < count; i++) this.roll(drops)
+    const choices = this.eligible()
+    for (let i = 0; i < count; i++) this.roll(drops, choices)
     this.announce(drops, 'offline')
     return drops
   }

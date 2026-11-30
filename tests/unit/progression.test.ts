@@ -159,3 +159,20 @@ test('cached combat bonuses immediately reflect a changed upgrade', () => {
   delete levels['swordsman:attack']
   expect(combatDamage(ctx, a, d, 100, true)).toBe(100)
 })
+
+test('offline countdown preserves fractional credit across reloads', () => {
+  const store = device()
+  new Progression(store, 1000, () => 0)
+  const a = new Progression(store, 301500, () => 0)
+  expect(a.snapshot().nextOfflineSeconds).toBe(300)
+  const b = new Progression(store, 601000, () => 0)
+  expect(b.snapshot().nextOfflineSeconds).toBe(600)
+  expect(total(b.view.levels)).toBe(1n)
+})
+test('an invalid profile container is not silently overwritten', () => {
+  const store = device()
+  store.setItem(PROFILE_KEY, '[]')
+  const p = new Progression(store, 1000)
+  expect(p.view.error).toContain('could not be read')
+  expect(store.getItem(PROFILE_KEY)).toBe('[]')
+})

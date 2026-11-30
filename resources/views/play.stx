@@ -291,6 +291,7 @@ onDestroy(() => game?.dispose())
             <p>50 upgrades. Levels are applied automatically when found and survive new settlements. The simulation is paused while this menu is open.</p>
             <p>Military levels have no level limit; final damage is bounded to 0.25–4× base. Each production upgrade stops at level 50 (half the original work time).</p>
             <p>Banked kill rewards: <strong>{{ formatNumber(view().progress.banked) }}</strong>. Next reward earned in {{ formatNumber(view().progress.nextDropSeconds) }} active seconds.</p>
+            <p class="guide-note">Next offline reward: {{ formatNumber(view().progress.nextOfflineSeconds) }} more offline seconds. Partial offline time carries over between visits.</p>
             <div class="progress-tabs" role="tablist" aria-label="Upgrade categories">
               <button :for="tab in upgradeTabs" type="button" role="tab" :aria-selected="upgradeTab() === tab" class="quiet-button" @click="selectUpgradeTab(tab)">{{ tab }}</button>
             </div>

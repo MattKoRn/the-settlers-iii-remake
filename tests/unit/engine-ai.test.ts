@@ -131,3 +131,16 @@ describe('military AI', () => {
     expect(checksum(b.state)).toBe(checksum(a.state))
   }, 120_000)
 })
+
+test('staggered AI decisions preserve cadence and default phase', () => {
+  const s = world(21), ai = economicAI(1, { interval: 10 }), seq = { next: 0 }
+  const ticks: number[] = []
+  ai.decide = o => { ticks.push(o.view.tick); return [] }
+  for (let i = 0; i < 25; i++) { stepAI(s, ai, seq, 3); s.advance(1) }
+  expect(ticks).toEqual([3, 13, 23])
+  stepAI(s, ai, seq)
+  expect(ticks).toEqual([3, 13, 23])
+  s.advance(5); stepAI(s, ai, seq)
+  expect(ticks).toEqual([3, 13, 23, 30])
+  s.dispose()
+})
